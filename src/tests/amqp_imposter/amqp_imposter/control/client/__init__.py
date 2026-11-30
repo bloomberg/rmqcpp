@@ -17,9 +17,11 @@ from ...model.method_fields import FORCED_REPLY_TEXT, NOT_FORCED_REPLY_TEXT
 from ..transport import ImposterEndpoints
 from ..v1 import imposter_pb2 as pb
 from .configuration_util import (
+    ConcreteMethod,
     PatternMethod,
     SelectorMethod,
     pattern,
+    pattern_matches,
     selector,
     weighted,
     when_receive,
@@ -36,6 +38,7 @@ from .imposter import (
 )
 from .transcript_util import (
     Transcript,
+    format_method,
     format_transcript,
     format_transcript_around,
     format_transcript_line,
@@ -47,6 +50,7 @@ __all__ = [
     "FORCED_REPLY_TEXT",
     "NOT_FORCED_REPLY_TEXT",
     "AmqpImposter",
+    "ConcreteMethod",
     "ImposterEndpoints",
     "ImposterShutdownError",
     "ImposterStartupError",
@@ -55,11 +59,13 @@ __all__ = [
     "Transcript",
     "amqp_imposter",
     "connect_imposter",
+    "format_method",
     "format_transcript",
     "format_transcript_around",
     "format_transcript_line",
     "parse_imposter_endpoints",
     "pattern",
+    "pattern_matches",
     "pb",
     "run_imposter",
     "seek_transcript_line",

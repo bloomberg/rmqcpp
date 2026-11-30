@@ -24,7 +24,7 @@ from .constants import (
     PROTOCOL_MAJOR,
     PROTOCOL_MINOR,
 )
-from .domains import NonEmptyShortStr, ShortStr
+from .domains import Long, NonEmptyShortStr, ShortStr
 from .method_fields import assert_concrete
 
 
@@ -65,6 +65,10 @@ def apply_protocol_header(state: ms.ModelState) -> ms.TransitionOutcome:
             return ms.Unrepresentable()
 
 
+def apply_hard_disconnect(state: ms.ModelState) -> ms.ModelState:
+    return ms.to_closed_connection_state(state, state.connection_state)
+
+
 def owe_error(
     state: ms.ModelState, reply_code: mf.ReplyCode, causing_method: m.Method
 ) -> ms.ModelState:
@@ -75,12 +79,17 @@ def owe_error(
 
 def method_queue_declare_ok(method: m.QueueDeclare) -> m.QueueDeclareOk:
     queue = assert_concrete(method.queue)
+    passive = assert_concrete(method.passive)
 
-    if queue == "":
-        # anonymous queue; owe a reply with arbitrary queue name
-        return m.QueueDeclareOk()
-    else:
-        return m.QueueDeclareOk(queue=NonEmptyShortStr(queue))
+    match queue, passive:
+        case "", False:
+            # anonymous queue; owe a reply with arbitrary queue name
+            # always fresh so we can fix counts to zero
+            return m.QueueDeclareOk(message_count=Long(0), consumer_count=Long(0))
+        case "", True:
+            return m.QueueDeclareOk()
+        case _:
+            return m.QueueDeclareOk(queue=NonEmptyShortStr(queue))
 
 
 def method_basic_consume_ok(consumer_tag: ShortStr) -> m.BasicConsumeOk:
@@ -141,7 +150,7 @@ def apply_tuned(
 ) -> ms.TransitionOutcome:
     match method:
         case m.ConnectionOpen():
-            # not an open connection just yet; cannot be pipelined with e.g. Channel.Open
+            state = ms.to_open_connection_state(state, connection_state)
             state = ms.owe_reply(state, m.ConnectionOpenOk(), method)
             return state
         case _:
@@ -153,19 +162,19 @@ def apply_closing(
     connection_state: ms.ClosingConnectionState,
     method: m.Method,
 ) -> ms.TransitionOutcome:
+    owing_close_ok = ms.has_pending_reply_to(state, m.ConnectionClose)
+
     match method, connection_state.close_handshake:
-        case m.ConnectionClose(), ms.OwedCloseOk():
-            return ms.to_connection_close_handshake_state(
-                state, connection_state, ms.OwedAndOwingCloseOk()
-            )
-        case m.ConnectionClose(), (ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()):
+        case m.ConnectionClose(), _ if owing_close_ok:
             return state
-        case m.ConnectionCloseOk(), ms.OwedCloseOk():
-            return ms.to_closed_connection_state(state, connection_state)
-        case m.ConnectionCloseOk(), ms.OwedAndOwingCloseOk():
+        case m.ConnectionClose(), _:
+            return ms.owe_reply(state, m.ConnectionCloseOk(), method)
+        case m.ConnectionCloseOk(), ms.OwedCloseOk() if owing_close_ok:
             return ms.to_connection_close_handshake_state(
                 state, connection_state, ms.OwingCloseOk()
             )
+        case m.ConnectionCloseOk(), ms.OwedCloseOk():
+            return ms.to_closed_connection_state(state, connection_state)
         case m.ConnectionCloseOk(), ms.OwingCloseOk():
             return ms.Unrepresentable(method)
         case _:
@@ -176,6 +185,10 @@ def apply_open(
     state: ms.ModelState, connection_state: ms.OpenConnectionState, method: m.Method
 ) -> ms.TransitionOutcome:
     match method:
+        case m.ConnectionCloseOk():
+            return ms.Unrepresentable(method)
+        case _ if ms.has_pending_reply_to(state, m.ConnectionClose):
+            return state
         case (
             m.ConnectionStart()
             | m.ConnectionStartOk()
@@ -183,13 +196,10 @@ def apply_open(
             | m.ConnectionTuneOk()
             | m.ConnectionOpen()
             | m.ConnectionOpenOk()
-            | m.ConnectionCloseOk()
         ):
             return ms.Unrepresentable(method)
         case m.ConnectionClose():
-            return ms.to_closing_connection_state(
-                state, connection_state, ms.OwingCloseOk()
-            )
+            return ms.owe_reply(state, m.ConnectionCloseOk(), method)
         case _:
             return apply_channel(state, connection_state, method)
 
@@ -217,8 +227,6 @@ def apply_closed_channel(
             state = ms.to_open_channel_state(state, connection_state, channel_state)
             state = ms.owe_reply(state, m.ChannelOpenOk(), method)
             return state
-        case m.ChannelCloseOk():
-            return ms.Unrepresentable(method)
         case _:
             state = owe_error(state, mf.ReplyCode.CHANNEL_ERROR, method)
             return state
@@ -230,19 +238,19 @@ def apply_closing_channel(
     channel_state: ms.ClosingChannelState,
     method: m.Method,
 ) -> ms.TransitionOutcome:
+    owing_close_ok = ms.has_pending_reply_to(state, m.ChannelClose)
+
     match method, channel_state.close_handshake:
-        case m.ChannelClose(), ms.OwedCloseOk():
-            return ms.to_channel_close_handshake_state(
-                state, connection_state, channel_state, ms.OwedAndOwingCloseOk()
-            )
-        case m.ChannelClose(), (ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()):
+        case m.ChannelClose(), _ if owing_close_ok:
             return state
-        case m.ChannelCloseOk(), ms.OwedCloseOk():
-            return ms.to_closed_channel_state(state, connection_state, channel_state)
-        case m.ChannelCloseOk(), ms.OwedAndOwingCloseOk():
+        case m.ChannelClose(), _:
+            return ms.owe_reply(state, m.ChannelCloseOk(), method)
+        case m.ChannelCloseOk(), ms.OwedCloseOk() if owing_close_ok:
             return ms.to_channel_close_handshake_state(
                 state, connection_state, channel_state, ms.OwingCloseOk()
             )
+        case m.ChannelCloseOk(), ms.OwedCloseOk():
+            return ms.to_closed_channel_state(state, connection_state, channel_state)
         case m.ChannelCloseOk(), ms.OwingCloseOk():
             return ms.Unrepresentable(method)
         case _:
@@ -255,20 +263,17 @@ def apply_open_channel(
     channel_state: ms.OpenChannelState,
     method: m.Method,
 ) -> ms.TransitionOutcome:
-    if isinstance(method, m.ChannelCloseOk):
-        return ms.Unrepresentable(method)
-
-    if ms.has_terminal_error(state):
-        return state
-
     match method:
-        case m.ChannelOpen():
-            state = owe_error(state, mf.ReplyCode.CHANNEL_ERROR, method)
+        case m.ChannelCloseOk():
+            return ms.Unrepresentable(method)
+        case _ if ms.has_pending_reply_to(state, m.ChannelClose):
             return state
         case m.ChannelClose():
-            return ms.to_closing_channel_state(
-                state, connection_state, channel_state, ms.OwingCloseOk()
-            )
+            return ms.owe_reply(state, m.ChannelCloseOk(), method)
+        case _ if ms.has_terminal_error(state):
+            return state
+        case m.ChannelOpen():
+            return owe_error(state, mf.ReplyCode.CHANNEL_ERROR, method)
         case m.ConfirmSelect():
             return apply_confirm_select(state, connection_state, channel_state, method)
         case m.ExchangeDeclare():

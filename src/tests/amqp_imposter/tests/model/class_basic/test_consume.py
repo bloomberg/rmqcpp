@@ -63,6 +63,20 @@ def test_consume_error_options(no_wait: bool) -> None:
     ) | connection_errors(mf.ReplyCode.RESOURCE_ERROR)
 
 
+@pytest.mark.xfail(strict=True, reason="last declared queue is not tracked yet")
+def test_consume_blank_queue_without_declare() -> None:
+    server = channelled()
+
+    receive_unwrap(
+        server, m.BasicConsume(queue=d.ShortStr(""), consumer_tag=CONSUMER_TAG)
+    )
+
+    assert not subsets_any_sendable(server, m.BasicConsumeOk)
+    assert error_replies_to(server, m.BasicConsume) == connection_errors(
+        mf.ReplyCode.SYNTAX_ERROR
+    )
+
+
 def test_no_consume_ok_if_nowait() -> None:
     server = channelled()
 
@@ -82,7 +96,7 @@ def test_consume_anonymous_tag() -> None:
     assert lookup_unique_sendable(server, m.BasicConsumeOk).consumer_tag
 
 
-@pytest.mark.xfail(strict=True, reason="anonymous consumer tag is left to future work")
+@pytest.mark.xfail(strict=True, reason="anonymous consumer tag is not modelled yet")
 def test_consume_anonymous_tag_nowait() -> None:
     server = channelled()
 

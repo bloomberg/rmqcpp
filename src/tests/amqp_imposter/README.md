@@ -218,6 +218,7 @@ For example, in the imposter, publishing to an undeclared exchange will not dete
 
 In practice, vhosts are shared resources and their topologies volatile.
 All those states -- existence and non-existence, changed arguments, changed message counts, etc. -- need to be represented by the model, so it does not need to track past declarations and bindings.
+For more detail, and notes on exclusive queues, see [model/docs/TOPOLOGY.md](amqp_imposter/model/docs/TOPOLOGY.md).
 
 ### Decision register
 

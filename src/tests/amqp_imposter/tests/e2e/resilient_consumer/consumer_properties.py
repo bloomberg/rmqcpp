@@ -13,34 +13,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from dataclasses import dataclass
 from functools import partial
 
-from amqp_imposter.control.client import Transcript, pb
+from amqp_imposter.control.client import (
+    ConcreteMethod,
+    PatternMethod,
+    Transcript,
+    format_method,
+    pattern_matches,
+    pb,
+)
 from amqp_imposter.control.client.transcript_util import (
     format_line_name,
 )
 
 from ..property import Failure, Property, event_and_method
 
-
-@dataclass(frozen=True, slots=True)
-class Exchange:
-    name: str
-
-
-@dataclass(frozen=True, slots=True)
-class Queue:
-    name: str
-
-
-@dataclass(frozen=True, slots=True)
-class Binding:
-    exchange: str
-    routing_key: str
-
-
-type Declaration = Exchange | Queue | Binding
 type Settlement = pb.BasicAck | pb.BasicNack | pb.BasicReject
 
 
@@ -128,9 +116,9 @@ def check_after_teardown_reconsume(
 
 
 def check_before_consume_declare(
-    transcript: Transcript, topology: frozenset[Declaration]
+    transcript: Transcript, topology: tuple[PatternMethod, ...]
 ) -> Failure | None:
-    declared: set[Declaration] = set()
+    declared: list[ConcreteMethod] = []
     declared_queue_names: set[str] = set()
 
     for line in transcript:
@@ -142,23 +130,22 @@ def check_before_consume_declare(
                 declared.clear()
                 declared_queue_names.clear()
 
-            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.ExchangeDeclare() as declare):
-                declared.add(Exchange(declare.exchange))
-
-            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.QueueDeclare() as declare):
-                declared.add(Queue(declare.queue))
-
-            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.QueueBind() as bind):
-                declared.add(Binding(bind.exchange, bind.routing_key))
+            case (
+                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
+                pb.ExchangeDeclare() | pb.QueueDeclare() | pb.QueueBind() as declare,
+            ):
+                declared.append(declare)
 
             case (pb.TRANSCRIPT_EVENT_METHOD_EGRESS, pb.QueueDeclareOk() as declare_ok):
                 declared_queue_names.add(declare_ok.queue)
 
-            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.BasicConsume()) if (
-                missing := topology - declared
-            ):
+            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.BasicConsume()) if missing := [
+                pattern
+                for pattern in topology
+                if not any(pattern_matches(pattern, method) for method in declared)
+            ]:
                 return Failure(
-                    f"Consumed before declaring {', '.join(sorted(map(repr, missing)))}",
+                    f"Consumed before declaring {', '.join(map(format_method, missing))}",
                     line.index,
                 )
 
@@ -175,7 +162,7 @@ def check_before_consume_declare(
 
 
 def properties(
-    prefetch_count: int, deliveries: int, topology: frozenset[Declaration]
+    prefetch_count: int, deliveries: int, topology: tuple[PatternMethod, ...]
 ) -> tuple[Property, ...]:
     return (
         partial(check_deliveries_acknowledged, prefetch_count=prefetch_count),

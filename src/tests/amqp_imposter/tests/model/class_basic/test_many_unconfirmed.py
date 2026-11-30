@@ -69,6 +69,15 @@ def test_number_of_confirms_in_bag() -> None:
     assert len(lookup_sendables(server, m.BasicAck)) == 2 * UNCONFIRMED
     assert len(lookup_sendables(server, m.BasicNack)) == 2 * UNCONFIRMED
 
+    publish_errors = lookup_sendables(
+        server,
+        m.ChannelClose,
+        class_id=m.BasicPublish.CLASS_ID,
+        method_id=m.BasicPublish.METHOD_ID,
+    )
+    assert publish_errors
+    assert len(publish_errors) == len(set(publish_errors))
+
 
 def test_multiple_ack() -> None:
     server = unconfirmed(UNCONFIRMED)

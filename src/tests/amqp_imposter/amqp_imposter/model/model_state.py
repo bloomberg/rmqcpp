@@ -121,12 +121,7 @@ class OwingCloseOk:
     pass
 
 
-@dataclass(frozen=True, slots=True)
-class OwedAndOwingCloseOk:
-    pass
-
-
-type CloseHandshake = OwedCloseOk | OwingCloseOk | OwedAndOwingCloseOk
+type CloseHandshake = OwedCloseOk | OwingCloseOk
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,12 +268,16 @@ def awaits_consume_ok(state: ModelState) -> bool:
     )
 
 
-def has_pending_consume(state: ModelState) -> bool:
-    return any(
-        isinstance(revealed.item, KnownReplyState)
-        and isinstance(revealed.item.causing_method, m.BasicConsume)
-        for revealed in state.line
+def is_reply_to(
+    revealed: Revealed[RevealedState], kinds: tuple[type[m.Method], ...]
+) -> bool:
+    return isinstance(revealed.item, KnownReplyState) and isinstance(
+        revealed.item.causing_method, kinds
     )
+
+
+def has_pending_reply_to(state: ModelState, *kinds: type[m.Method]) -> bool:
+    return any(is_reply_to(revealed, kinds) for revealed in state.line)
 
 
 def is_deferred_publish(revealed: Revealed[RevealedState]) -> bool:
@@ -399,22 +398,37 @@ def owe_reply(
     return state
 
 
-def owe_optional_reply(state: ModelState, causing_method: m.Method) -> ModelState:
-    to_schedule: Revealed[RevealedState] = Transparent(
-        KnownReplyState((), causing_method)
-    )
-    match state.line.last():
-        case Transparent(KnownReplyState((), last_causing_method)) if (
-            # optimisation
-            # we can merge identical error replies for different transparent causing methods
-            # as we ne never need to correlate them back to the cause
-            er.optional_error_replies(last_causing_method)
-            == er.optional_error_replies(causing_method)
+def revealed_state_coalesces_with(item: RevealedState, other: RevealedState) -> bool:
+    match item, other:
+        case (KnownReplyState(causing_method=m.BasicConsume()), _) | (
+            _,
+            KnownReplyState(causing_method=m.BasicConsume()),
         ):
-            line, _ = state.line.split(len(state.line) - 1)
-            return replace(state, line=line.push(to_schedule))
+            # consume is special because we must preserve its position
+            # the consume reply also contains deliveries, and if we send one of them we need to
+            # drop everything that was in the line before it
+            # therefore we can't coalesce -- see below
+            return False
+        case (
+            KnownReplyState((), causing_method),
+            KnownReplyState((), other_causing_method),
+        ):
+            # optimisation
+            # we can merge identical ERROR replies for different transparent causing methods
+            # as we never need to correlate them back to the cause
+            # since they close the channel/connection anyway
+            return er.optional_error_replies(
+                causing_method
+            ) == er.optional_error_replies(other_causing_method)
         case _:
-            return replace(state, line=state.line.push(to_schedule))
+            return False
+
+
+def owe_optional_reply(state: ModelState, causing_method: m.Method) -> ModelState:
+    line = state.line.push_coalescent(
+        KnownReplyState((), causing_method), revealed_state_coalesces_with
+    )
+    return replace(state, line=line)
 
 
 def owe_get_reply(state: ModelState, get: m.BasicGet) -> ModelState:
@@ -426,6 +440,12 @@ def owe_get_reply(state: ModelState, get: m.BasicGet) -> ModelState:
 
 def owe_no_replies(state: ModelState) -> ModelState:
     state = replace(state, line=EMPTY_LINE)
+    return state
+
+
+def owe_only_replies_to(state: ModelState, *kinds: type[m.Method]) -> ModelState:
+    line = state.line.filter(lambda revealed: is_reply_to(revealed, kinds))
+    state = replace(state, line=line)
     return state
 
 
@@ -692,6 +712,18 @@ def requeue_deliveries(
     return state
 
 
+def requeue_unacked(
+    state: ModelState, connection_state: OpenConnectionState
+) -> ModelState:
+    match connection_state.channel_state:
+        case OpenChannelState() as channel_state:
+            return requeue_deliveries(
+                state, connection_state, channel_state, channel_state.unacked_states
+            )
+        case ClosingChannelState() | ClosedChannelState():
+            return state
+
+
 ###   ==========================
 ###    Simple state transitions
 ###   ==========================
@@ -772,14 +804,13 @@ def to_closing_channel_state(
     state: ModelState,
     connection_state: OpenConnectionState,
     channel_state: OpenChannelState,
-    close_handshake: OwedCloseOk | OwingCloseOk,
 ) -> ModelState:
-    state = owe_no_replies(state)
+    state = owe_only_replies_to(state, m.ConnectionClose, m.ChannelClose)
     state = requeue_deliveries(
         state, connection_state, channel_state, channel_state.unacked_states
     )
     connection_state = replace(
-        connection_state, channel_state=ClosingChannelState(close_handshake)
+        connection_state, channel_state=ClosingChannelState(OwedCloseOk())
     )
     state = replace(state, connection_state=connection_state)
     return state
@@ -788,9 +819,17 @@ def to_closing_channel_state(
 def to_closed_channel_state(
     state: ModelState,
     connection_state: OpenConnectionState,
-    channel_state: ClosingChannelState,
+    channel_state: OpenChannelState | ClosingChannelState,
 ) -> ModelState:
-    state = owe_no_replies(state)
+    match channel_state:
+        case OpenChannelState():
+            state = requeue_deliveries(
+                state, connection_state, channel_state, channel_state.unacked_states
+            )
+        case ClosingChannelState():
+            pass
+
+    state = owe_only_replies_to(state, m.ConnectionClose)
     connection_state = replace(connection_state, channel_state=ClosedChannelState())
     state = replace(state, connection_state=connection_state)
     return state
@@ -809,27 +848,29 @@ def to_channel_close_handshake_state(
 
 
 def to_closing_connection_state(
-    state: ModelState,
-    connection_state: TunedConnectionState | OpenConnectionState,
-    close_handshake: OwedCloseOk | OwingCloseOk,
+    state: ModelState, connection_state: OpenConnectionState
 ) -> ModelState:
-    state = owe_no_replies(state)
-
-    match connection_state:
-        case OpenConnectionState(channel_state=OpenChannelState() as channel_state):
-            state = requeue_deliveries(
-                state, connection_state, channel_state, channel_state.unacked_states
-            )
-        case _:
-            pass
-
-    state = replace(state, connection_state=ClosingConnectionState(close_handshake))
+    state = owe_only_replies_to(state, m.ConnectionClose)
+    state = requeue_unacked(state, connection_state)
+    state = replace(state, connection_state=ClosingConnectionState(OwedCloseOk()))
     return state
 
 
 def to_closed_connection_state(
-    state: ModelState, connection_state: ClosingConnectionState
+    state: ModelState, connection_state: ConnectionState
 ) -> ModelState:
+    match connection_state:
+        case OpenConnectionState():
+            state = requeue_unacked(state, connection_state)
+        case (
+            ClosedConnectionState()
+            | GreetedConnectionState()
+            | StartedConnectionState()
+            | TunedConnectionState()
+            | ClosingConnectionState()
+        ):
+            pass
+
     state = owe_no_replies(state)
     state = replace(state, connection_state=ClosedConnectionState())
     return state

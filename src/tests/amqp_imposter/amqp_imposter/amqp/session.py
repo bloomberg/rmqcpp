@@ -110,11 +110,6 @@ class Session:
     def __post_init__(self) -> None:
         self.start(self.config)
 
-    def fresh_model(self, gen_state: g.GenState) -> ModelServer:
-        return ModelServer(
-            negotiation_options=self.config.negotiation_options, gen_state=gen_state
-        )
-
     def transcribe(
         self,
         event: TranscriptEvent,
@@ -139,7 +134,10 @@ class Session:
 
     def start(self, config: SessionConfig) -> None:
         self.config = config
-        self.model = self.fresh_model(g.GenState(self.config.seed))
+        self.model = ModelServer(
+            negotiation_options=config.negotiation_options,
+            gen_state=g.GenState(config.seed),
+        )
         self.transcript = Transcript(lines_max=self.config.max_transcript_lines)
         self.buffer = b""
         self.channel = None
@@ -165,7 +163,7 @@ class Session:
 
     def on_disconnected(self) -> tuple[SocketAction, ...]:
         self.transcribe(TranscriptEvent.TCP_DOWN)
-        self.model = self.fresh_model(self.model.gen_state)
+        self.model.receive_hard_disconnect()
         self.buffer = b""
         self.channel = None
         self.greeted = False
