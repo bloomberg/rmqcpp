@@ -17,23 +17,24 @@ limitations under the License.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator
-from copy import deepcopy
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import islice
 
 import pytest
 from amqp_imposter.control.client import (
     FORCED_REPLY_TEXT,
+    ConcreteMethod,
     Transcript,
+    format_method,
     format_transcript_around,
+    pattern_matches,
     pb,
     transcript_line_method,
 )
 from amqp_imposter.control.client.transcript_util import (
     format_line_name,
 )
-from google.protobuf.message import Message
 
 from .runner import ImposterCapture
 
@@ -46,21 +47,29 @@ class PropertyViolation:
 
 type Property = Callable[[ImposterCapture], PropertyViolation | None]
 
+type DeclarationPattern = pb.ExchangeDeclarePattern | pb.QueueDeclarePattern
+
+type TopologyPattern = DeclarationPattern | pb.QueueBindPattern
+
+type Settlement = pb.BasicAck | pb.BasicNack | pb.BasicReject
+
 
 # N.b. the imposter supports one channel
 # If that changes, change to track by channel number, e.g. return it here
 def event_and_method(
     line: pb.TranscriptLine,
-) -> tuple[pb.TranscriptEvent.ValueType, Message] | None:
-    if (method := transcript_line_method(line)) is not None:
-        return line.event, method
-    return None
+) -> tuple[pb.TranscriptEvent.ValueType, ConcreteMethod] | None:
+    match transcript_line_method(line):
+        case None:
+            return None
+        case method:
+            return (line.event, method)
 
 
 def matches_event_method(
     line: pb.TranscriptLine,
     event: pb.TranscriptEvent.ValueType,
-    *methods: type[Message],
+    *methods: type[ConcreteMethod],
 ) -> bool:
     match event_and_method(line):
         case (line_event, method):
@@ -69,143 +78,45 @@ def matches_event_method(
             return False
 
 
-def settled_tags(
-    unsettled: frozenset[int], delivery_tag: int, multiple: bool
-) -> frozenset[int]:
-    if multiple:
-        return frozenset(
-            tag for tag in unsettled if delivery_tag == 0 or tag <= delivery_tag
+def is_channel_invalidated(line: pb.TranscriptLine) -> bool:
+    return (
+        line.event in (pb.TRANSCRIPT_EVENT_TCP_CONNECTED, pb.TRANSCRIPT_EVENT_TCP_DOWN)
+        or matches_event_method(
+            line,
+            pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
+            pb.ChannelOpen,
+            pb.ChannelClose,
+            pb.ConnectionClose,
         )
-    return unsettled & {delivery_tag}
+        or matches_event_method(
+            line, pb.TRANSCRIPT_EVENT_METHOD_EGRESS, pb.ChannelClose, pb.ConnectionClose
+        )
+    )
 
 
-def check_protocol_legal(capture: ImposterCapture) -> PropertyViolation | None:
-    for line in capture.transcript:
-        match line.event:
-            case pb.TRANSCRIPT_EVENT_METHOD_UNREPRESENTABLE:
-                return PropertyViolation(
-                    f"Imposter refused to continue after: {format_line_name(line)}, {line.detail}",
-                    line.index,
-                )
-            case pb.TRANSCRIPT_EVENT_TCP_REJECTED:
-                return PropertyViolation(
-                    f"Imposter rejected connection: {line.detail}", line.index
-                )
-            case pb.TRANSCRIPT_EVENT_FRAME_MALFORMED:
-                return PropertyViolation(f"Malformed frame: {line.detail}", line.index)
-
-        match event_and_method(line):
-            case (
-                pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
-                pb.ConnectionClose() | pb.ChannelClose() as close,
-            ) if close.reply_text == FORCED_REPLY_TEXT:
-                return PropertyViolation(
-                    f"Forced AMQP error: {format_line_name(line)}", line.index
-                )
-
-    return None
+def tags_settled_by(
+    unsettled: frozenset[int], settlement: Settlement
+) -> frozenset[int]:
+    match settlement:
+        case (
+            pb.BasicAck(delivery_tag=delivery_tag, multiple=True)
+            | pb.BasicNack(delivery_tag=delivery_tag, multiple=True)
+        ):
+            return frozenset(
+                tag for tag in unsettled if delivery_tag == 0 or tag <= delivery_tag
+            )
+        case (
+            pb.BasicAck(delivery_tag=delivery_tag)
+            | pb.BasicNack(delivery_tag=delivery_tag)
+            | pb.BasicReject(delivery_tag=delivery_tag)
+        ):
+            return unsettled & {delivery_tag}
 
 
-type TopologyMethod = pb.ExchangeDeclare | pb.QueueDeclare | pb.QueueBind
-
-
-def topology_name(method: TopologyMethod) -> tuple[str, ...]:
-    match method:
-        case pb.ExchangeDeclare(exchange=exchange):
-            return ("exchange", exchange)
-        case pb.QueueDeclare(queue=queue):
-            return ("queue", queue)
-        case pb.QueueBind(queue=queue, exchange=exchange, routing_key=routing_key):
-            return ("binding", queue, exchange, routing_key)
-
-
-def check_declarations_before_work(
-    capture: ImposterCapture, required: Iterable[TopologyMethod]
-) -> PropertyViolation | None:
-    required_names = set(map(topology_name, required))
-    declared_names: set[tuple[str, ...]] = set()
-
-    for line in capture.transcript:
-        match event_and_method(line):
-            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.ChannelOpen()) | (
-                pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
-                pb.BasicCancel(),
-            ):
-                declared_names = set()
-            case (
-                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
-                pb.ExchangeDeclare() | pb.QueueDeclare() | pb.QueueBind() as method,
-            ):
-                declared_names.add(topology_name(method))
-            case (
-                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
-                pb.BasicConsume() | pb.BasicPublish(),
-            ) if missing := required_names - declared_names:
-                return PropertyViolation(
-                    f"Missed topology declarations before {format_line_name(line)}: "
-                    f"{', '.join(sorted(map(repr, missing)))}",
-                    line.index,
-                )
-
-    return None
-
-
-def declaration_identity(
-    declare: pb.ExchangeDeclare | pb.QueueDeclare,
-) -> pb.ExchangeDeclare | pb.QueueDeclare:
-    identity = deepcopy(declare)
-    identity.ClearField("passive")
-    identity.ClearField("no_wait")
-    if not identity.arguments.entries:
-        identity.ClearField("arguments")
-
-    return identity
-
-
-def field_mismatches(actual: Message, expected: Message) -> list[str]:
-    return [
-        f"{field.name}={getattr(actual, field.name)!r}, "
-        f"expected {getattr(expected, field.name)!r}"
-        for field in actual.DESCRIPTOR.fields
-        if getattr(actual, field.name) != getattr(expected, field.name)
-    ]
-
-
-def check_expected_declarations(
-    capture: ImposterCapture, expected: Iterable[pb.ExchangeDeclare | pb.QueueDeclare]
-) -> PropertyViolation | None:
-    expected_by_name = {
-        topology_name(declare): declaration_identity(declare) for declare in expected
-    }
-
-    for line in capture.transcript:
-        match event_and_method(line):
-            case (
-                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
-                pb.ExchangeDeclare(passive=False)
-                | pb.QueueDeclare(passive=False) as declare,
-            ):
-                name = topology_name(declare)
-                identity = declaration_identity(declare)
-                match expected_by_name.get(name):
-                    case None:
-                        return PropertyViolation(
-                            f"Unexpected declaration of {name}", line.index
-                        )
-                    case expected_identity if identity != expected_identity:
-                        return PropertyViolation(
-                            f"Declared {name} with "
-                            f"{'; '.join(field_mismatches(identity, expected_identity))}",
-                            line.index,
-                        )
-
-    return None
-
-
-def client_shutdowns(transcript: Transcript) -> Iterator[pb.TranscriptLine]:
+def list_client_shutdowns(transcript: Transcript) -> Iterator[pb.TranscriptLine]:
     # track methods to be ignored as they are continuations of the shutdown sequence
     # so we shouldn't mistake them as having initiated it!
-    to_ignore: frozenset[type[Message]] = frozenset()
+    to_ignore: frozenset[type[ConcreteMethod]] = frozenset()
 
     for line in transcript:
         match event_and_method(line):
@@ -230,28 +141,110 @@ def client_shutdowns(transcript: Transcript) -> Iterator[pb.TranscriptLine]:
                 yield line
 
 
-def client_shutdown_indices(transcript: Transcript) -> Iterator[int]:
-    return (line.index for line in client_shutdowns(transcript))
+def list_client_shutdown_indices(transcript: Transcript) -> Iterator[int]:
+    return (line.index for line in list_client_shutdowns(transcript))
 
 
 def first_client_shutdown_index(
-    transcript: Transcript, *methods: type[Message]
+    transcript: Transcript, *methods: type[ConcreteMethod]
 ) -> int | None:
     return next(
         (
             line.index
-            for line in client_shutdowns(transcript)
+            for line in list_client_shutdowns(transcript)
             if matches_event_method(line, pb.TRANSCRIPT_EVENT_METHOD_INGRESS, *methods)
         ),
         None,
     )
 
 
+def check_protocol_legal(capture: ImposterCapture) -> PropertyViolation | None:
+    for line in capture.transcript:
+        match line.event:
+            case pb.TRANSCRIPT_EVENT_METHOD_UNREPRESENTABLE:
+                return PropertyViolation(
+                    f"Imposter reached unrepresentable server state: {format_line_name(line)}, {line.detail}",
+                    line.index,
+                )
+            case pb.TRANSCRIPT_EVENT_TCP_REJECTED:
+                return PropertyViolation(
+                    f"Imposter rejected TCP connection: {line.detail}", line.index
+                )
+            case pb.TRANSCRIPT_EVENT_FRAME_MALFORMED:
+                return PropertyViolation(f"Malformed frame: {line.detail}", line.index)
+
+        match event_and_method(line):
+            case (
+                pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
+                pb.ConnectionClose() | pb.ChannelClose() as close,
+            ) if close.reply_text == FORCED_REPLY_TEXT:
+                return PropertyViolation(
+                    f"Forced AMQP error: {format_line_name(line)}", line.index
+                )
+
+    return None
+
+
+def check_declarations_before_work(
+    capture: ImposterCapture, required: Sequence[TopologyPattern]
+) -> PropertyViolation | None:
+    declared: list[ConcreteMethod] = []
+
+    for line in capture.transcript:
+        match event_and_method(line):
+            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.ChannelOpen()) | (
+                pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
+                pb.BasicCancel(),
+            ):
+                declared = []
+            case (
+                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
+                pb.ExchangeDeclare() | pb.QueueDeclare() | pb.QueueBind() as declare,
+            ):
+                declared.append(declare)
+            case (
+                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
+                pb.BasicConsume() | pb.BasicPublish(),
+            ) if missing := [
+                pattern
+                for pattern in required
+                if not any(pattern_matches(pattern, method) for method in declared)
+            ]:
+                return PropertyViolation(
+                    f"Missed declarations before {format_line_name(line)}: "
+                    f"{list(map(format_method, missing))}",
+                    line.index,
+                )
+
+    return None
+
+
+def check_expected_declarations(
+    capture: ImposterCapture, expected: Sequence[DeclarationPattern]
+) -> PropertyViolation | None:
+    for line in capture.transcript:
+        match event_and_method(line):
+            case (
+                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
+                pb.ExchangeDeclare(passive=False)
+                | pb.QueueDeclare(passive=False) as declare,
+            ) if not any(pattern_matches(pattern, declare) for pattern in expected):
+                return PropertyViolation(
+                    f"Declared {format_method(declare)!r}: "
+                    f"expected one of {list(map(format_method, expected))}",
+                    line.index,
+                )
+
+    return None
+
+
 def client_stop_index(
     transcript: Transcript, completion_indices: Iterable[int], messages: int
 ) -> int | None:
     final_completion = islice(completion_indices, messages - 1, messages)
-    return min((*final_completion, *client_shutdown_indices(transcript)), default=None)
+    return min(
+        (*final_completion, *list_client_shutdown_indices(transcript)), default=None
+    )
 
 
 def check_stays_stopped(capture: ImposterCapture) -> PropertyViolation | None:

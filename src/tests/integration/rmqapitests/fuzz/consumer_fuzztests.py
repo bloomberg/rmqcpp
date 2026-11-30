@@ -35,7 +35,7 @@ from .prop_consumer import (
     check_consumer_recovers_within,
     check_consumes,
     check_delivery_count,
-    check_expected_requeue,
+    check_expected_settlements,
     check_qos_before_consuming,
 )
 from .prop_general import (
@@ -109,15 +109,22 @@ def consumer_args(consumer: ConsumerScenario) -> tuple[str, ...]:
 def consumer_properties(
     consumer: ConsumerScenario, *, minimum_acks: int
 ) -> tuple[Property, ...]:
-    exchange_declare = pb.ExchangeDeclare(
-        exchange=consumer.exchange, exchange_type="direct", durable=True
+    exchange_declare = pb.ExchangeDeclarePattern(
+        exchange=consumer.exchange,
+        exchange_type="direct",
+        durable=True,
+        auto_delete=False,
+        internal=False,
+        arguments=pb.AmqpTable(),
     )
-    queue_declare = pb.QueueDeclare(
+    queue_declare = pb.QueueDeclarePattern(
         queue=consumer.queue,
         durable=not consumer.auto_delete,
+        exclusive=False,
         auto_delete=consumer.auto_delete,
+        arguments=pb.AmqpTable(),
     )
-    queue_bind = pb.QueueBind(
+    queue_bind = pb.QueueBindPattern(
         queue=consumer.queue,
         exchange=consumer.exchange,
         routing_key=consumer.routing_key,
@@ -126,15 +133,12 @@ def consumer_properties(
         check_protocol_legal,
         check_connections_closed,
         check_stays_stopped,
+        check_expected_settlements,
         partial(check_qos_before_consuming, prefetch_count=consumer.prefetch_count),
         partial(check_consumes, queue=consumer.queue, priority=consumer.priority),
         partial(check_delivery_count, messages=consumer.messages),
         partial(check_ack_count, minimum=minimum_acks, maximum=consumer.messages),
         partial(check_consumer_recovers_within, messages=consumer.messages),
-        partial(
-            check_expected_requeue,
-            requeue=True,  # TODO could try to vary this via perftest
-        ),
         partial(
             check_declarations_before_work,
             required=(exchange_declare, queue_declare, queue_bind),
