@@ -15,7 +15,50 @@
 
 from google.protobuf.message import Message
 
+from ...model import method_unification as mu
+from .. import config_proto as cp
+from .. import method_proto as mp
 from ..v1 import imposter_pb2 as pb
+
+type ConcreteMethod = (
+    pb.ConnectionStart
+    | pb.ConnectionStartOk
+    | pb.ConnectionTune
+    | pb.ConnectionTuneOk
+    | pb.ConnectionOpen
+    | pb.ConnectionOpenOk
+    | pb.ConnectionClose
+    | pb.ConnectionCloseOk
+    | pb.ChannelOpen
+    | pb.ChannelOpenOk
+    | pb.ChannelClose
+    | pb.ChannelCloseOk
+    | pb.ConfirmSelect
+    | pb.ConfirmSelectOk
+    | pb.ExchangeDeclare
+    | pb.ExchangeDeclareOk
+    | pb.QueueDeclare
+    | pb.QueueDeclareOk
+    | pb.QueueBind
+    | pb.QueueBindOk
+    | pb.BasicQos
+    | pb.BasicQosOk
+    | pb.BasicConsume
+    | pb.BasicConsumeOk
+    | pb.BasicCancel
+    | pb.BasicCancelOk
+    | pb.BasicPublish
+    | pb.BasicReturn
+    | pb.BasicAck
+    | pb.BasicNack
+    | pb.BasicReject
+    | pb.BasicDeliver
+    | pb.BasicGet
+    | pb.BasicGetOk
+    | pb.BasicGetEmpty
+    | pb.ExchangeBind
+    | pb.ExchangeBindOk
+)
 
 type SelectorMethod = (
     pb.ConnectionStartSelector
@@ -99,10 +142,9 @@ type PatternMethod = (
 
 
 def wrap_in_method_oneof[C: Message](container: type[C], method: Message) -> C:
+    (oneof,) = container.DESCRIPTOR.oneofs
     (field_name,) = (
-        field.name
-        for field in container.DESCRIPTOR.oneofs_by_name["method"].fields
-        if field.message_type == method.DESCRIPTOR
+        field.name for field in oneof.fields if field.message_type == method.DESCRIPTOR
     )
 
     return container(**{field_name: method})
@@ -114,6 +156,13 @@ def selector(method: SelectorMethod) -> pb.Selector:
 
 def pattern(method: PatternMethod) -> pb.Pattern:
     return wrap_in_method_oneof(pb.Pattern, method)
+
+
+def pattern_matches(pattern: PatternMethod, method: ConcreteMethod) -> bool:
+    return mu.unifiable(
+        cp.pattern_from_proto(wrap_in_method_oneof(pb.Pattern, pattern)),
+        mp.from_proto(wrap_in_method_oneof(pb.Method, method)),
+    )
 
 
 def weighted(method: SelectorMethod, weight: int | None = None) -> pb.Weighted:

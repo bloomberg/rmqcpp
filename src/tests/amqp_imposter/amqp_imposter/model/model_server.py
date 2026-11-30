@@ -49,6 +49,9 @@ class ModelServer:
                 self.model_state = model_state
                 return None
 
+    def receive_hard_disconnect(self) -> None:
+        self.model_state = transition_receive.apply_hard_disconnect(self.model_state)
+
     def receive(self, method: m.Method) -> m.Method | ms.Unrepresentable:
         if m.is_method_pattern(method):
             return ms.Unrepresentable(method)

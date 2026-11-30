@@ -22,6 +22,7 @@ from pika.exchange_type import ExchangeType
 from amqp_imposter.control.client import (
     NOT_FORCED_REPLY_TEXT,
     AmqpImposter,
+    PatternMethod,
     amqp_imposter,
     pb,
     weighted,
@@ -40,7 +41,7 @@ from ..generators import (
 )
 from ..property import Property, assert_properties
 from .consumer import Delivery, ResilientConsumer
-from .consumer_properties import Binding, Declaration, Exchange, Queue, properties
+from .consumer_properties import properties
 
 SEEDS = range(100)
 TIMEOUT = 10  # real clients often have backoff so they may not be this fast by default
@@ -58,16 +59,14 @@ class ConsumerScenario:
     prefetch_count: int
     deliveries: int
 
-    def topology(self) -> frozenset[Declaration]:
-        return frozenset(
-            (
-                Exchange(self.exchange),
-                Exchange(self.dl_exchange),
-                Queue(self.dl_queue),
-                Queue(ANONYMOUS_QUEUE),
-                Binding(self.dl_exchange, ""),
-                Binding(self.exchange, self.routing_key),
-            )
+    def topology(self) -> tuple[PatternMethod, ...]:
+        return (
+            pb.ExchangeDeclarePattern(exchange=self.exchange),
+            pb.ExchangeDeclarePattern(exchange=self.dl_exchange),
+            pb.QueueDeclarePattern(queue=self.dl_queue),
+            pb.QueueDeclarePattern(queue=ANONYMOUS_QUEUE),
+            pb.QueueBindPattern(exchange=self.dl_exchange, routing_key=""),
+            pb.QueueBindPattern(exchange=self.exchange, routing_key=self.routing_key),
         )
 
     def declare_topology(self, channel: BlockingChannel) -> str:

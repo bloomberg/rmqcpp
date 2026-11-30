@@ -21,12 +21,6 @@ from . import model_state as ms
 
 def sendables(state: ms.ModelState) -> tuple[m.Method, ...]:
     match connection_state := state.connection_state:
-        case ms.ClosingConnectionState(
-            close_handshake=ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()
-        ):
-            return (m.ConnectionCloseOk(),)
-        case ms.ClosedConnectionState() | ms.ClosingConnectionState():  # owed close-ok
-            return ()
         case ms.OpenConnectionState():
             return sendable_ordered_methods(state) + sendable_standby_methods(
                 state, connection_state
@@ -108,18 +102,17 @@ def sendable_standby_methods(
 ) -> tuple[m.Method, ...]:
     match channel_state := connection_state.channel_state:
         case ms.OpenChannelState():
-            return sendable_unprompted_closes() + sendable_standby_messages(
+            return sendable_unprompted_closes(state) + sendable_standby_messages(
                 state, channel_state
             )
-        case ms.ClosingChannelState(
-            close_handshake=ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()
-        ):
-            return (m.ChannelCloseOk(), *sendable_unprompted_closes())
         case ms.ClosingChannelState() | ms.ClosedChannelState():
-            return sendable_unprompted_closes()
+            return sendable_unprompted_closes(state)
 
 
-def sendable_unprompted_closes() -> tuple[m.Method, ...]:
+def sendable_unprompted_closes(state: ms.ModelState) -> tuple[m.Method, ...]:
+    if ms.has_pending_reply_to(state, m.ConnectionClose):
+        return ()
+
     return tuple(
         m.ConnectionClose(
             reply_code=reply_code,
@@ -147,7 +140,7 @@ def sendable_standby_messages(
 def sendable_standby_consumer_methods(
     state: ms.ModelState, channel_state: ms.OpenChannelState
 ) -> tuple[m.Method, ...]:
-    if ms.has_pending_consume(state):
+    if ms.has_pending_reply_to(state, m.BasicConsume):
         return ()
 
     return sendable_consumer_methods(state, channel_state)

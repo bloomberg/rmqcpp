@@ -13,10 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from operator import eq
+
 from amqp_imposter.model.helpers.revealing_line import (
     Opaque,
     RevealingLine,
     Transparent,
+    is_opaque,
     is_transparent,
 )
 
@@ -86,3 +89,41 @@ def test_split_while() -> None:
     front, back = line.split_while(is_transparent)
     assert tuple(revealed.item for revealed in front) == (1, 2)
     assert tuple(revealed.item for revealed in back) == (3, 4)
+
+
+def test_push_coalescent() -> None:
+    line = (
+        RevealingLine[int]()
+        .push(Transparent(1))
+        .push(Opaque(2))
+        .push(Transparent(1))
+        .push(Transparent(3))
+        .push_coalescent(1, eq)
+    )
+    assert line.items() == (1, 2, 3, 1)
+
+    _, after_3 = line.split(3)
+    assert after_3.observe() == (1,)
+
+
+def test_push_coalescent_observes_same() -> None:
+    pushes = (
+        Transparent(1),
+        Transparent(2),
+        Transparent(1),
+        Opaque(3),
+        Transparent(1),
+        Transparent(2),
+        Opaque(4),
+        Transparent(1),
+        Transparent(1),
+    )
+    pushed = coalesced = RevealingLine[int]()
+    for revealed in pushes:
+        pushed = pushed.push(revealed)
+        coalesced = (
+            coalesced.push(revealed)
+            if is_opaque(revealed)
+            else coalesced.push_coalescent(revealed.item, eq)
+        )
+        assert set(pushed.observe()) == set(coalesced.observe())

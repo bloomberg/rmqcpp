@@ -367,6 +367,14 @@ def closed() -> ModelServer:
     return server
 
 
+def closing_connection_from_client() -> ModelServer:
+    server = consuming(prefetch_count=2)
+    deliver(server, 1)
+    receive_unwrap(server, m.QueueDeclare(queue=QUEUE))
+    receive_unwrap(server, GRACEFUL_CONNECTION_CLOSE)
+    return server
+
+
 def closing_connection_from_client_and_server() -> ModelServer:
     server = channelled()
     send_unwrap(server, m.ConnectionClose, reply_code=mf.ReplyCode.CONNECTION_FORCED)
@@ -382,7 +390,9 @@ def closing_channel_from_server() -> ModelServer:
 
 
 def closing_channel_from_client() -> ModelServer:
-    server = channelled()
+    server = consuming(prefetch_count=2)
+    deliver(server, 1)
+    receive_unwrap(server, m.QueueDeclare(queue=QUEUE))
     receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
     return server
 
@@ -418,9 +428,10 @@ DO_CHANNEL_CLOSE: tuple[DoTeardown, ...] = (
 DO_CONNECTION_CLOSE: tuple[DoTeardown, ...] = (
     close_connection_from_server,
     close_connection_from_client,
+    ModelServer.receive_hard_disconnect,
 )
 
-CONNECTING_STATES: tuple[MakeServer, ...] = (starting, tuning, tuned, opening)
+CONNECTING_STATES: tuple[MakeServer, ...] = (starting, tuning, tuned)
 CHANNELLED_STATES: tuple[MakeServer, ...] = (
     channelled,
     confirming,
@@ -433,11 +444,22 @@ CHANNELLED_STATES: tuple[MakeServer, ...] = (
     polling,
     polled,
 )
-CONNECTED_STATES: tuple[MakeServer, ...] = (connected, *CHANNELLED_STATES)
-GREETED_STATES: tuple[MakeServer, ...] = CONNECTING_STATES + CONNECTED_STATES
+CONNECTED_STATES: tuple[MakeServer, ...] = (opening, connected, *CHANNELLED_STATES)
 
 CHANNEL_CLOSING_STATES: tuple[MakeServer, ...] = (
     closing_channel_from_server,
     closing_channel_from_client,
     closing_channel_from_client_and_server,
+)
+
+CONNECTION_CLOSING_STATES: tuple[MakeServer, ...] = (
+    closing_connection_from_client,
+    closing_connection_from_client_and_server,
+)
+
+GREETED_STATES: tuple[MakeServer, ...] = (
+    CONNECTING_STATES
+    + CONNECTED_STATES
+    + CHANNEL_CLOSING_STATES
+    + CONNECTION_CLOSING_STATES
 )

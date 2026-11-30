@@ -18,6 +18,7 @@ import pytest
 from amqp_imposter.amqp import method_framing as fr
 from amqp_imposter.amqp import session as se
 from amqp_imposter.amqp.transcript import TranscriptEvent as ev
+from amqp_imposter.model import domains as d
 from amqp_imposter.model import methods as m
 from amqp_imposter.model.method_scripts import Received, ScriptRule
 from amqp_imposter.model.method_weights import WeightedSelector
@@ -273,6 +274,34 @@ def test_reconnect_clean_slate() -> None:
 
     assert not has_socket_close_action(acts)
     assert filter_action_method_kinds(acts) == [m.ConnectionStart]
+
+
+def test_reconnect_then_redeliver() -> None:
+    session = session_connected(
+        STOP_WEIGHT_DRAIN,
+        script=(
+            *SCRIPTED_REPLIES,
+            ScriptRule(Received(m.BasicGet()), then_send=m.BasicGetOk(body=b"unacked")),
+        ),
+    )
+    connection_open_handshake(session)
+    session.on_ingress(encoded_method(m.ChannelOpen(), CHANNEL))
+    session.on_ingress(
+        encoded_method(m.BasicGet(queue=d.ShortStr("q"), no_ack=False), CHANNEL)
+    )
+    session.on_disconnected()
+
+    session.on_connected()
+    connection_open_handshake(session)
+    session.on_ingress(encoded_method(m.ChannelOpen(), CHANNEL))
+    acts = session.on_ingress(encoded_method(BASIC_CONSUME, CHANNEL))
+
+    assert any(
+        isinstance(sent.method, m.BasicDeliver)
+        and sent.method.redelivered is True
+        and sent.method.body == b"unacked"
+        for sent in filter_action_methods(acts)
+    )
 
 
 def test_nothing_to_send() -> None:
