@@ -26,15 +26,14 @@ from itertools import chain
 from amqp_imposter.control.client import AmqpImposter, Transcript, pb
 
 IMMEDIATE_RETRY = os.environ.get("RMQAPITESTS_IMMEDIATE_RETRY") == "1"
-CLIENT_TIMEOUT = 300.0
 
 SEED_OFFSET = int(os.environ.get("FUZZ_SEED_OFFSET", "0"))
 SEEDS = range(SEED_OFFSET, SEED_OFFSET + int(os.environ.get("FUZZ_SEED_COUNT", "1000")))
 
 VHOST = "fuzz"
-
-# TODO amqp_imposter adhere to negotiated parameters
 NEGOTIATION_OPTIONS = pb.NegotiationOptions(heartbeat=60)
+
+CLIENT_TIMEOUT = 300.0
 
 
 @dataclass(frozen=True, slots=True)
