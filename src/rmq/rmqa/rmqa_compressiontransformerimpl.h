@@ -20,20 +20,66 @@
 #include <rmqt_properties.h>
 #include <rmqt_result.h>
 
+#include <bdlcc_objectpool.h>
+
+#include <bsl_cstddef.h>
 #include <bsl_memory.h>
 #include <bsl_string.h>
 #include <bsl_vector.h>
 #include <bsls_keyword.h>
 
 struct ZSTD_CCtx_s;
-typedef struct ZSTD_CCtx_s ZSTD_CCtx;
+struct ZSTD_DCtx_s;
 
 namespace BloombergLP {
 namespace rmqa {
 
+/// A zstd compression context, created on first use
+class CompressionContext {
+  public:
+    CompressionContext();
+
+    ~CompressionContext();
+
+    /// Return the context, creating it if needed, or NULL if it could not be
+    /// allocated
+    ZSTD_CCtx_s* get();
+
+  private:
+    CompressionContext(const CompressionContext&) BSLS_KEYWORD_DELETED;
+    CompressionContext&
+    operator=(const CompressionContext&) BSLS_KEYWORD_DELETED;
+
+    ZSTD_CCtx_s* d_context;
+};
+
+/// A zstd decompression context, created on first use
+class DecompressionContext {
+  public:
+    DecompressionContext();
+
+    ~DecompressionContext();
+
+    /// Return the context, creating it if needed, or NULL if it could not be
+    /// allocated
+    ZSTD_DCtx_s* get();
+
+  private:
+    DecompressionContext(const DecompressionContext&) BSLS_KEYWORD_DELETED;
+    DecompressionContext&
+    operator=(const DecompressionContext&) BSLS_KEYWORD_DELETED;
+
+    ZSTD_DCtx_s* d_context;
+};
+
+/// Compresses with zstd. Safe to use from multiple threads at once: each
+/// compression or decompression takes a context from a pool, which grows to
+/// the number of compressions or decompressions running at once.
 class CompressionTransformerImpl : public rmqp::MessageTransformer {
   public:
-    CompressionTransformerImpl();
+    /// Create a transformer which neither compresses nor decompresses
+    /// messages larger than `maxDecompressedSize` bytes
+    explicit CompressionTransformerImpl(bsl::size_t maxDecompressedSize);
 
     ~CompressionTransformerImpl() BSLS_KEYWORD_OVERRIDE;
 
@@ -50,8 +96,6 @@ class CompressionTransformerImpl : public rmqp::MessageTransformer {
     }
 
   private:
-    ZSTD_CCtx* zctx;
-
     rmqt::Result<> decompressZstd(bsl::shared_ptr<bsl::vector<uint8_t> >& data,
                                   size_t originalSize);
 
@@ -59,6 +103,10 @@ class CompressionTransformerImpl : public rmqp::MessageTransformer {
         BSLS_KEYWORD_DELETED;
     CompressionTransformerImpl&
     operator=(const CompressionTransformerImpl&) BSLS_KEYWORD_DELETED;
+
+    const bsl::size_t d_maxDecompressedSize;
+    bdlcc::ObjectPool<CompressionContext> d_compressionContexts;
+    bdlcc::ObjectPool<DecompressionContext> d_decompressionContexts;
 };
 
 } // namespace rmqa

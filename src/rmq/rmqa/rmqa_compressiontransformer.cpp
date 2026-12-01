@@ -14,6 +14,7 @@
 // limitations under the License.
 
 #include <bsl_memory.h>
+#include <bsl_string.h>
 #include <bsl_vector.h>
 #include <bslma_managedptr.h>
 #include <rmqa_compressiontransformer.h>
@@ -24,10 +25,20 @@
 namespace BloombergLP {
 namespace rmqa {
 
-rmqt::Result<rmqp::MessageTransformer> CompressionTransformer::create()
+const bsl::size_t CompressionTransformer::k_DEFAULT_MAX_DECOMPRESSED_SIZE;
+const bsl::size_t CompressionTransformer::k_MIN_COMPRESSED_SIZE;
+
+rmqt::Result<rmqp::MessageTransformer>
+CompressionTransformer::create(bsl::size_t maxDecompressedSize)
 {
+    if (maxDecompressedSize < k_MIN_COMPRESSED_SIZE) {
+        return rmqt::Result<rmqp::MessageTransformer>(
+            "maxDecompressedSize " + bsl::to_string(maxDecompressedSize) +
+            " is less than the minimum compressed size of " +
+            bsl::to_string(k_MIN_COMPRESSED_SIZE) + " bytes");
+    }
     return rmqt::Result<rmqp::MessageTransformer>(
-        bsl::make_shared<CompressionTransformerImpl>());
+        bsl::make_shared<CompressionTransformerImpl>(maxDecompressedSize));
 }
 
 CompressionTransformer::CompressionTransformer(

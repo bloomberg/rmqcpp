@@ -70,6 +70,12 @@ class Producer {
     /// internal locks. It is safe to call `send` or `trySend` from within a
     /// ConfirmationCallback. Multiple callbacks may execute concurrently on
     /// different thread pool threads.
+    ///
+    /// If transformers are registered (see `addTransformer`), the callback
+    /// receives the message as published: its payload is transformed (e.g.
+    /// compressed) and it carries the `rmqp::TransformHeader` headers. If
+    /// `messageId` is not a GUID, its `guid()` also differs from the message
+    /// passed to `send`, so correlate on `messageId`.
     typedef bsl::function<void(const rmqt::Message&,
                                const bsl::string& routingKey,
                                const rmqt::ConfirmResponse&)>
@@ -81,6 +87,13 @@ class Producer {
     // MANIPULATORS
 
     /// \brief Adds a transformation function to be run on all messages
+    ///
+    /// \note The ConfirmationCallback receives the transformed message, not
+    /// the message passed to `send`.
+    ///
+    /// The behavior is undefined if `transformer` is null. A transformer
+    /// whose name does not pass rmqp::TransformHeader::validateNames, e.g. is
+    /// already registered, is not added and an error is logged.
     ///
     /// \param transformer  The transformation function
     virtual void addTransformer(

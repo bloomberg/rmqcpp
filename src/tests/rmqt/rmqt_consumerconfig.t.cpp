@@ -19,11 +19,20 @@
 
 #include <bdlmt_threadpool.h>
 #include <bslmt_threadattributes.h>
+#include <bsls_asserttest.h>
+
+#include <bsl_memory.h>
 
 #include <gtest/gtest.h>
 
 using namespace BloombergLP;
 using namespace ::testing;
+
+namespace {
+/// `BSLS_ASSERTTEST_ASSERT_{PASS,FAIL}` report their outcome by calling
+/// `ASSERT(bool)`. Route that into a gtest expectation.
+void ASSERT(bool result) { EXPECT_TRUE(result); }
+} // namespace
 
 TEST(ConsumerConfig, DefaultConstructorValues)
 {
@@ -79,4 +88,13 @@ TEST(ConsumerConfig, SetConsumeOnlyFromHealthyHostWorksAndIsTrueByDefault)
     // Can also set back to true
     config.setConsumeOnlyFromHealthyHost(true);
     EXPECT_TRUE(config.consumeOnlyFromHealthyHost());
+}
+
+TEST(ConsumerConfig, AddTransformerRejectsNull)
+{
+    rmqt::ConsumerConfig config;
+    bsls::AssertTestHandlerGuard guard;
+
+    BSLS_ASSERTTEST_ASSERT_FAIL(
+        config.addTransformer(bsl::shared_ptr<rmqp::MessageTransformer>()));
 }

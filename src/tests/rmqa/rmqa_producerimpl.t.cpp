@@ -24,15 +24,20 @@
 #include <rmqtestutil_savethreadid.h>
 #include <rmqtestutil_testsuite.t.h>
 
+#include <rmqa_compressiontransformer.h>
+#include <rmqp_messagetransformer.h>
 #include <rmqp_producer.h>
 #include <rmqt_confirmresponse.h>
+#include <rmqt_fieldvalue.h>
 #include <rmqt_message.h>
+#include <rmqt_properties.h>
 #include <rmqt_queue.h>
 #include <rmqt_simpleendpoint.h>
 #include <rmqt_topology.h>
 
 #include <bdlf_bind.h>
 #include <bslmt_threadutil.h>
+#include <bsls_asserttest.h>
 #include <bsls_systemtime.h>
 #include <bsls_timeinterval.h>
 
@@ -1007,6 +1012,219 @@ TEST_P(TracingTaggerTests, TracingDoesNotMutateCallerHeaders)
     EXPECT_THAT(callerHeaders->size(), Eq(1u));
 }
 
+namespace {
+/// Marks every message as transformed, so the producer records it in the
+/// ordering header
+class NoopTransformer : public rmqp::MessageTransformer {
+  public:
+    explicit NoopTransformer(const bsl::string& name)
+    : d_name(name)
+    {
+    }
+
+    rmqt::Result<bool> transform(bsl::shared_ptr<bsl::vector<uint8_t> >&,
+                                 rmqt::Properties&) BSLS_KEYWORD_OVERRIDE
+    {
+        return rmqt::Result<bool>(bsl::make_shared<bool>(true));
+    }
+
+    rmqt::Result<> inverseTransform(bsl::shared_ptr<bsl::vector<uint8_t> >&,
+                                    rmqt::Properties&) BSLS_KEYWORD_OVERRIDE
+    {
+        return rmqt::Result<>();
+    }
+
+    bsl::string name() const BSLS_KEYWORD_OVERRIDE { return d_name; }
+
+  private:
+    bsl::string d_name;
+};
+
+/// A transformer which declines to do anything, so it must NOT appear in the
+/// ordering header
+class SkippingTransformer : public NoopTransformer {
+  public:
+    explicit SkippingTransformer(const bsl::string& name)
+    : NoopTransformer(name)
+    {
+    }
+
+    rmqt::Result<bool> transform(bsl::shared_ptr<bsl::vector<uint8_t> >&,
+                                 rmqt::Properties&) BSLS_KEYWORD_OVERRIDE
+    {
+        return rmqt::Result<bool>(bsl::make_shared<bool>(false));
+    }
+};
+
+bsl::string headerString(const rmqt::Properties& props, const bsl::string& key)
+{
+    if (!props.headers) {
+        return "<no headers>";
+    }
+    rmqt::FieldTable::const_iterator it = props.headers->find(key);
+    if (it == props.headers->end()) {
+        return "<absent>";
+    }
+    if (!it->second.is<bsl::string>()) {
+        return "<not a string>";
+    }
+    return it->second.the<bsl::string>();
+}
+} // namespace
+
+TEST_P(ProducerImplTests, TransformOrderHeaderRecordsApplicationOrder)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("first"));
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("second"));
+
+    rmqt::Message published;
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, _, _))
+        .WillOnce(SaveArg<0>(&published));
+
+    producer->send(d_message, "routingKey", d_callback, d_timeout);
+    d_threadPool.drain();
+
+    const rmqt::Properties& props = published.properties();
+    EXPECT_THAT(headerString(props, rmqp::TransformHeader::k_ORDER),
+                Eq("first,second"));
+    // Per-transformation markers are published alongside the ordering header
+    ASSERT_TRUE(props.headers);
+    EXPECT_THAT(props.headers->count("sdk.transform.first"), Eq(1u));
+    EXPECT_THAT(props.headers->count("sdk.transform.second"), Eq(1u));
+}
+
+TEST_P(ProducerImplTests, TransformOrderHeaderOmitsSkippedTransformations)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    producer->addTransformer(bsl::make_shared<SkippingTransformer>("skipped"));
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("applied"));
+
+    rmqt::Message published;
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, _, _))
+        .WillOnce(SaveArg<0>(&published));
+
+    producer->send(d_message, "routingKey", d_callback, d_timeout);
+    d_threadPool.drain();
+
+    const rmqt::Properties& props = published.properties();
+    EXPECT_THAT(headerString(props, rmqp::TransformHeader::k_ORDER),
+                Eq("applied"));
+    ASSERT_TRUE(props.headers);
+    EXPECT_THAT(props.headers->count("sdk.transform.skipped"), Eq(0u));
+}
+
+TEST_P(ProducerImplTests, NoTransformOrderHeaderWhenNothingApplied)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    producer->addTransformer(bsl::make_shared<SkippingTransformer>("skipped"));
+
+    rmqt::Message published;
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, _, _))
+        .WillOnce(SaveArg<0>(&published));
+
+    producer->send(d_message, "routingKey", d_callback, d_timeout);
+    d_threadPool.drain();
+
+    EXPECT_THAT(
+        headerString(published.properties(), rmqp::TransformHeader::k_ORDER),
+        Eq("<absent>"));
+}
+
+TEST_P(ProducerImplTests, InvalidTransformersAreNotAdded)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("first"));
+    producer->addTransformer(bsl::make_shared<NoopTransformer>(""));
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("a,b"));
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("first"));
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("a.b"));
+    producer->addTransformer(
+        bsl::make_shared<NoopTransformer>(bsl::string(242, 'a')));
+    producer->addTransformer(bsl::make_shared<NoopTransformer>("second"));
+
+    rmqt::Message published;
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, _, _))
+        .WillOnce(SaveArg<0>(&published));
+
+    producer->send(d_message, "routingKey", d_callback, d_timeout);
+    d_threadPool.drain();
+
+    EXPECT_THAT(
+        headerString(published.properties(), rmqp::TransformHeader::k_ORDER),
+        Eq("first,second"));
+}
+
+namespace {
+/// `BSLS_ASSERTTEST_ASSERT_{PASS,FAIL}` report their outcome by calling
+/// `ASSERT(bool)`. Route that into a gtest expectation.
+void ASSERT(bool result) { EXPECT_TRUE(result); }
+} // namespace
+
+TEST_P(ProducerImplTests, NullTransformerIsRejected)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+    bsls::AssertTestHandlerGuard guard;
+
+    BSLS_ASSERTTEST_ASSERT_FAIL(
+        producer->addTransformer(bsl::shared_ptr<rmqp::MessageTransformer>()));
+}
+
+#ifdef RMQCPP_ENABLE_COMPRESSION
+TEST_P(ProducerImplTests, CompressedMessageCarriesTransformHeaders)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    producer->addTransformer(rmqa::CompressionTransformer::create().value());
+
+    // Compression headers set by the application are replaced
+    const bsl::string payload(16 * 1024, 'x');
+    rmqt::Properties props;
+    props.headers = bsl::make_shared<rmqt::FieldTable>();
+    (*props.headers)["sdk.transform.compression.size"] =
+        rmqt::FieldValue(static_cast<int64_t>(5));
+    rmqt::Message message(bsl::make_shared<bsl::vector<uint8_t> >(
+                              payload.cbegin(), payload.cend()),
+                          props);
+
+    rmqt::Message published;
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, _, _))
+        .WillOnce(SaveArg<0>(&published));
+
+    producer->send(message, "routingKey", d_callback, d_timeout);
+    d_threadPool.drain();
+
+    const rmqt::Properties& publishedProps = published.properties();
+    EXPECT_THAT(published.payloadSize(), Lt(payload.size()));
+    EXPECT_THAT(headerString(publishedProps, rmqp::TransformHeader::k_ORDER),
+                Eq("compression"));
+    EXPECT_THAT(headerString(publishedProps, "sdk.transform.compression"),
+                Eq("ok"));
+    EXPECT_THAT(headerString(publishedProps, "sdk.transform.compression.alg"),
+                Eq("zstd"));
+    ASSERT_TRUE(publishedProps.headers);
+    EXPECT_THAT((*publishedProps.headers)["sdk.transform.compression.size"]
+                    .the<int64_t>(),
+                Eq(static_cast<int64_t>(payload.size())));
+}
+#endif
+
 RMQTESTUTIL_TESTSUITE_P(AllMembers,
                         ProducerImplTests,
                         Values(PRODUCER, TRACING_PRODUCER),
@@ -1027,7 +1245,6 @@ RMQTESTUTIL_TESTSUITE_P(AllMembers,
                         ProducerImplUpdateTopology,
                         Values(PRODUCER, TRACING_PRODUCER),
                         ProducerImplTests::PrintParamName());
-
 RMQTESTUTIL_TESTSUITE_P(AllMembers,
                         TracingTaggerTests,
                         Values(TRACING_PRODUCER),
