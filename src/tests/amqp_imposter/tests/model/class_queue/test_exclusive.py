@@ -49,18 +49,16 @@ from ..helpers import (
     subsets_any_sendable,
 )
 
-XFAIL_EXCLUSIVE_COUNTS = pytest.mark.xfail(
-    strict=True,
-    reason="exclusive declarations do not derive their counts yet",
-)
-
 
 def declare_exclusive(server: ModelServer) -> None:
     receive_unwrap(server, m.QueueDeclare(queue=QUEUE, exclusive=True))
     send_unwrap(server, m.QueueDeclareOk)
 
 
-@XFAIL_EXCLUSIVE_COUNTS
+@pytest.mark.xfail(
+    strict=True,
+    reason="counts are not yet derived for exclusive declarations",
+)
 def test_declare_new_exclusive_counts_zero() -> None:
     server = channelled()
 
@@ -135,7 +133,10 @@ def test_use_exclusive_errors(method: m.Method) -> None:
     ) <= error_replies_to(server, type(method))
 
 
-@XFAIL_EXCLUSIVE_COUNTS
+@pytest.mark.xfail(
+    strict=True,
+    reason="counts are not yet derived for exclusive declarations",
+)
 @pytest.mark.parametrize(
     ("consumed", "consumer_count"),
     ((QUEUE, 1), (OTHER_QUEUE, 0)),
@@ -164,10 +165,18 @@ def test_redeclare_exclusive_counts_consumer(
     assert lookup_unique_sendable(server, m.QueueDeclareOk).consumer_count == 0
 
 
-@XFAIL_EXCLUSIVE_COUNTS
+@pytest.mark.xfail(
+    strict=True,
+    reason="counts are not yet derived for exclusive declarations",
+)
 def test_redeclare_exclusive_without_cancel_notify() -> None:
     server = channelled(
-        replace(DEFAULT_NEGOTIATION_OPTIONS, consumer_cancel_notify=False)
+        replace(
+            DEFAULT_NEGOTIATION_OPTIONS,
+            capabilities=replace(
+                DEFAULT_NEGOTIATION_OPTIONS.capabilities, consumer_cancel_notify=False
+            ),
+        )
     )
 
     declare_exclusive(server)
@@ -195,7 +204,10 @@ def test_exclusive_deliveries_are_arbitrary() -> None:
     assert subsets_any_sendable(server, m.BasicDeliver, redelivered=mf.GEN_BIT)
 
 
-@XFAIL_EXCLUSIVE_COUNTS
+@pytest.mark.xfail(
+    strict=True,
+    reason="counts are not yet derived for exclusive declarations",
+)
 @pytest.mark.parametrize("close", DO_CHANNEL_CLOSE, ids=lambda c: c.__name__)
 def test_exclusive_survives_channel_close(close: DoTeardown) -> None:
     server = channelled()
@@ -209,7 +221,10 @@ def test_exclusive_survives_channel_close(close: DoTeardown) -> None:
     assert (declare_ok.message_count, declare_ok.consumer_count) == (mf.GEN_LONG, 0)
 
 
-@XFAIL_EXCLUSIVE_COUNTS
+@pytest.mark.xfail(
+    strict=True,
+    reason="counts are not yet derived for exclusive declarations",
+)
 @pytest.mark.parametrize("close", DO_CONNECTION_CLOSE, ids=lambda c: c.__name__)
 def test_exclusive_dies_with_connection(close: DoTeardown) -> None:
     server = channelled()

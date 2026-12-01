@@ -14,12 +14,13 @@
 # limitations under the License.
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..model import generators as g
 from ..model import method_fields as mf
 from ..model import methods as m
 from ..model import model_state as ms
+from ..model.domains import Short
 from ..model.generators import DEFAULT_GEN_STATE
 from ..model.method_sampling import DEFAULT_MAX_BURST_LENGTH
 from ..model.method_scripts import ScriptRule
@@ -32,6 +33,7 @@ from ..model.model_server import ModelServer
 from ..model.negotiation_options import (
     DEFAULT_NEGOTIATION_OPTIONS,
     NegotiationOptions,
+    Tunables,
 )
 from . import method_framing as fr
 from .transcript import (
@@ -46,15 +48,17 @@ DEFAULT_MAX_BUFFER = 16 * 1024 * 1024
 
 GLOBAL_CHANNEL = 0
 
-REASON_SIMULTANEOUS_CONNECTION = "a connection is already active"
-REASON_DUPE_PROTOCOL_HEADER = "the protocol header was already given"
+REASON_SIMULTANEOUS_CONNECTION = "simultaneous connections are not supported"
+REASON_DUPE_PROTOCOL_HEADER = "duplicate protocol header"
 REASON_UNSUPPORTED_PROTOCOL = "only AMQP 0-9-1 is supported"
-REASON_NOT_GREETED = "no protocol header was given"
-REASON_CONNECTION_NOT_ON_GLOBAL = "a connection method must be on the global channel"
-REASON_CHANNEL_ON_GLOBAL = "a channel method cannot be on the global channel"
-REASON_SIMULTANOUS_CHANNELS = "another channel is already open"
-REASON_UNREPRESENTABLE = "the model does not represent the requested state transition"
-REASON_NO_AMQP_CONNECTION = "the connection is closed"
+REASON_NOT_GREETED = "missing protocol header"
+REASON_CONNECTION_NOT_ON_GLOBAL = "method must be on the global channel"
+REASON_CHANNEL_ON_GLOBAL = "method cannot be on the global channel"
+REASON_CHANNEL_MAX_EXCEEDED = "channel number exceeds the negotiated channel-max"
+REASON_SIMULTANOUS_CHANNELS = "simultaneous channels are not supported"
+REASON_UNREPRESENTABLE = "model does not represent the requested state transition"
+REASON_NO_AMQP_CONNECTION = "connection is closed"
+REASON_HEARTBEAT_TIMEOUT = "client heartbeat timeout"
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +174,7 @@ class Session:
         return ()
 
     def on_idle(self) -> tuple[SocketAction, ...]:
-        methods = self.sample_method_burst(
+        methods, frame_max = self.sample_method_burst(
             (*self.config.idle_weights, *self.config.weights)
         )
         if methods:
@@ -178,13 +182,29 @@ class Session:
             # if someone really wants to they can predict where the no-op timeouts are anyway
             self.transcribe(TranscriptEvent.IDLE_TIMEOUT)
 
-        return self.egress(methods)
+        return self.egress(methods, frame_max)
+
+    def on_client_heartbeat_deadline(self) -> tuple[SocketAction, ...]:
+        self.transcribe(
+            TranscriptEvent.HEARTBEAT_TIMEOUT, detail=REASON_HEARTBEAT_TIMEOUT
+        )
+        return (SocketClose(REASON_HEARTBEAT_TIMEOUT),)
+
+    def on_server_heartbeat_deadline(self) -> tuple[SocketAction, ...]:
+        wire_bytes = fr.encode(fr.Heartbeat(), self.effective_tunables().frame_max)
+        self.transcribe(TranscriptEvent.HEARTBEAT_EGRESS, wire_bytes=wire_bytes)
+        return (SocketWrite(wire_bytes),)
 
     def on_ingress(self, chunk: bytes) -> tuple[SocketAction, ...]:
-        items, self.buffer = fr.decode(self.buffer + chunk, self.config.max_buffer)
+        self.buffer += chunk
         actions: list[SocketAction] = []
 
-        for item in items:
+        for item, rest in fr.decode_many(
+            self.buffer,
+            lambda: self.effective_tunables().frame_max,
+            self.config.max_buffer,
+        ):
+            self.buffer = rest
             actions.extend(self.on_item(item))
 
             if any(isinstance(action, SocketClose) for action in actions):
@@ -197,7 +217,7 @@ class Session:
             case fr.ProtocolHeader(wire_bytes):
                 return self.on_protocol_header(wire_bytes)
             case fr.Heartbeat():
-                self.transcribe(TranscriptEvent.FRAME_HEARTBEAT)
+                self.transcribe(TranscriptEvent.HEARTBEAT_INGRESS)
                 return ()
             case fr.Undecodable(reason):
                 self.transcribe(TranscriptEvent.FRAME_MALFORMED, detail=reason)
@@ -233,9 +253,9 @@ class Session:
             return (SocketClose(REASON_UNREPRESENTABLE),)
 
         self.greeted = True
-        methods = self.sample_method_burst(self.config.weights)
+        methods, frame_max = self.sample_method_burst(self.config.weights)
 
-        return self.egress(methods)
+        return self.egress(methods, frame_max)
 
     def validate_channel(self, channel: int, method: m.Method) -> str | None:
         if not self.greeted:
@@ -249,6 +269,9 @@ class Session:
 
         if channel == GLOBAL_CHANNEL:
             return REASON_CHANNEL_ON_GLOBAL
+
+        if 0 < self.effective_tunables().channel_max < channel:
+            return REASON_CHANNEL_MAX_EXCEEDED
 
         if self.channel is not None and channel != self.channel:
             return REASON_SIMULTANOUS_CHANNELS
@@ -280,18 +303,28 @@ class Session:
                 if channel != GLOBAL_CHANNEL:
                     self.channel = channel
 
-                methods = self.sample_method_burst(self.config.weights)
-                actions = self.egress(methods)
+                methods, frame_max = self.sample_method_burst(self.config.weights)
+                actions = self.egress(methods, frame_max)
 
                 # maybe release the real channel according to the model state
                 self.maybe_release_channel()
 
-                if self.finished():
+                if self.is_finished():
                     return (*actions, SocketClose(REASON_NO_AMQP_CONNECTION))
 
                 return actions
 
-    def finished(self) -> bool:
+    def effective_tunables(self) -> Tunables:
+        match self.model.negotiated_tunables():
+            case None:
+                # no heartbeats before negotiating
+                return replace(
+                    self.config.negotiation_options.tunables, heartbeat=Short(0)
+                )
+            case tunables:
+                return tunables
+
+    def is_finished(self) -> bool:
         return self.greeted and isinstance(
             self.model.model_state.connection_state, ms.ClosedConnectionState
         )
@@ -313,25 +346,29 @@ class Session:
 
     def sample_method_burst(
         self, weighted_selectors: tuple[WeightedSelector, ...]
-    ) -> list[m.Method]:
-        return self.model.send_gens(
+    ) -> tuple[list[m.Method], int]:
+        # remember frame max in case we pull close-ok and reset
+        frame_max = self.effective_tunables().frame_max
+        methods = self.model.send_gens(
             self.config.script,
             weighted_selectors,
             self.config.stop_weight,
             self.config.max_burst_length,
         )
+        return methods, frame_max
 
-    def egress(self, methods: list[m.Method]) -> tuple[SocketAction, ...]:
+    def egress(
+        self, methods: list[m.Method], frame_max: int
+    ) -> tuple[SocketAction, ...]:
         payload = b""
 
         for method in methods:
-            encoded = fr.encode(
-                fr.MethodOnChannel(self.egress_channel(method), method),
-                self.config.negotiation_options.frame_max,
+            wire_bytes = fr.encode(
+                fr.MethodOnChannel(self.egress_channel(method), method), frame_max
             )
             self.transcribe(
-                TranscriptEvent.METHOD_EGRESS, method=method, wire_bytes=encoded
+                TranscriptEvent.METHOD_EGRESS, method=method, wire_bytes=wire_bytes
             )
-            payload += encoded
+            payload += wire_bytes
 
         return (SocketWrite(payload),) if payload else ()

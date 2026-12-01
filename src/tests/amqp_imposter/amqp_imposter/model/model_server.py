@@ -146,3 +146,6 @@ class ModelServer:
 
     def sendables(self) -> tuple[m.Method, ...]:
         return mb.sendables(self.model_state)
+
+    def negotiated_tunables(self) -> no.Tunables | None:
+        return ms.negotiated_tunables(self.model_state.connection_state)

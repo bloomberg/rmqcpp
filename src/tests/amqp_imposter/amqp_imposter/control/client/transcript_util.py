@@ -49,7 +49,7 @@ def format_direction_arrow(event: pb.TranscriptEvent.ValueType) -> str:
     # all ingress
     if event in (
         pb.TRANSCRIPT_EVENT_PROTOCOL_HEADER,
-        pb.TRANSCRIPT_EVENT_FRAME_HEARTBEAT,
+        pb.TRANSCRIPT_EVENT_HEARTBEAT_INGRESS,
         pb.TRANSCRIPT_EVENT_FRAME_MALFORMED,
         pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
         pb.TRANSCRIPT_EVENT_METHOD_UNREPRESENTABLE,
@@ -57,7 +57,10 @@ def format_direction_arrow(event: pb.TranscriptEvent.ValueType) -> str:
         return INGRESS_ARROW
 
     # all egress
-    if event in (pb.TRANSCRIPT_EVENT_METHOD_EGRESS,):
+    if event in (
+        pb.TRANSCRIPT_EVENT_HEARTBEAT_EGRESS,
+        pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
+    ):
         return EGRESS_ARROW
 
     return NO_ARROW

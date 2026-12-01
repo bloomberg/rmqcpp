@@ -45,7 +45,9 @@ from .model_server import ModelServer
 from .model_state import Unrepresentable
 from .negotiation_options import (
     DEFAULT_NEGOTIATION_OPTIONS,
+    Capabilities,
     NegotiationOptions,
+    Tunables,
 )
 
 __all__ = [
@@ -58,6 +60,7 @@ __all__ = [
     "METHOD_KINDS",
     "STOP_WEIGHT",
     "Arbitrary",
+    "Capabilities",
     "Exact",
     "Gen",
     "GenState",
@@ -71,6 +74,7 @@ __all__ = [
     "Sent",
     "Table",
     "TableValue",
+    "Tunables",
     "Unrepresentable",
     "WeightedSelector",
     "assert_concrete",

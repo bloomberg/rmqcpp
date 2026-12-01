@@ -26,7 +26,9 @@ from ..model.method_scripts import Received, ScriptRule, Sent
 from ..model.method_weights import BASE_WEIGHT, BadWeight, WeightedSelector
 from ..model.negotiation_options import (
     DEFAULT_NEGOTIATION_OPTIONS,
+    Capabilities,
     NegotiationOptions,
+    Tunables,
 )
 from .method_proto import method_oneof
 from .v1 import imposter_pb2 as pb
@@ -130,12 +132,12 @@ def negotiation_to_proto(options: NegotiationOptions) -> pb.NegotiationOptions:
     return pb.NegotiationOptions(
         mechanisms=pb.StringList(items=options.mechanisms),
         locales=pb.StringList(items=options.locales),
-        publisher_confirms=options.publisher_confirms,
-        basic_nack=options.basic_nack,
-        consumer_cancel_notify=options.consumer_cancel_notify,
-        channel_max=options.channel_max,
-        frame_max=options.frame_max,
-        heartbeat=options.heartbeat,
+        publisher_confirms=options.capabilities.publisher_confirms,
+        basic_nack=options.capabilities.basic_nack,
+        consumer_cancel_notify=options.capabilities.consumer_cancel_notify,
+        channel_max=options.tunables.channel_max,
+        frame_max=options.tunables.frame_max,
+        heartbeat=options.tunables.heartbeat,
     )
 
 
@@ -150,24 +152,28 @@ def negotiation_from_proto(message: pb.NegotiationOptions) -> NegotiationOptions
             locales=validated_nonempty_tuple(message.locales.items, "locales")
             if message.HasField("locales")
             else default.locales,
-            publisher_confirms=message.publisher_confirms
-            if message.HasField("publisher_confirms")
-            else default.publisher_confirms,
-            basic_nack=message.basic_nack
-            if message.HasField("basic_nack")
-            else default.basic_nack,
-            consumer_cancel_notify=message.consumer_cancel_notify
-            if message.HasField("consumer_cancel_notify")
-            else default.consumer_cancel_notify,
-            channel_max=Short(message.channel_max)
-            if message.HasField("channel_max")
-            else default.channel_max,
-            frame_max=Long(message.frame_max)
-            if message.HasField("frame_max")
-            else default.frame_max,
-            heartbeat=Short(message.heartbeat)
-            if message.HasField("heartbeat")
-            else default.heartbeat,
+            capabilities=Capabilities(
+                publisher_confirms=message.publisher_confirms
+                if message.HasField("publisher_confirms")
+                else default.capabilities.publisher_confirms,
+                basic_nack=message.basic_nack
+                if message.HasField("basic_nack")
+                else default.capabilities.basic_nack,
+                consumer_cancel_notify=message.consumer_cancel_notify
+                if message.HasField("consumer_cancel_notify")
+                else default.capabilities.consumer_cancel_notify,
+            ),
+            tunables=Tunables(
+                channel_max=Short(message.channel_max)
+                if message.HasField("channel_max")
+                else default.tunables.channel_max,
+                frame_max=Long(message.frame_max)
+                if message.HasField("frame_max")
+                else default.tunables.frame_max,
+                heartbeat=Short(message.heartbeat)
+                if message.HasField("heartbeat")
+                else default.tunables.heartbeat,
+            ),
         )
     except BadDomain as bad:
         raise ImposterError(str(bad)) from bad
@@ -176,9 +182,10 @@ def negotiation_from_proto(message: pb.NegotiationOptions) -> NegotiationOptions
 
 
 def validated_negotiation_options(options: NegotiationOptions) -> NegotiationOptions:
-    if options.frame_max < c.FRAME_MIN_FLOOR:
+    if 0 < options.tunables.frame_max < c.FRAME_MIN_FLOOR:
         raise ImposterError(
-            f"frame_max below {c.FRAME_MIN_FLOOR}: {options.frame_max}",
+            f"frame_max must be 0 or at least {c.FRAME_MIN_FLOOR}: "
+            f"{options.tunables.frame_max}",
         )
     return options
 

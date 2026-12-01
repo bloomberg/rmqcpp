@@ -27,7 +27,12 @@ from .helpers.revealing_line import (
     Transparent,
     is_opaque,
 )
-from .negotiation_options import DEFAULT_NEGOTIATION_OPTIONS, NegotiationOptions
+from .negotiation_options import (
+    DEFAULT_NEGOTIATION_OPTIONS,
+    Capabilities,
+    NegotiationOptions,
+    Tunables,
+)
 
 FIRST_CONFIRM_SEQ = LongLong(1)
 FIRST_DELIVERY_TAG = LongLong(1)
@@ -162,21 +167,25 @@ class GreetedConnectionState:
 
 @dataclass(frozen=True, slots=True)
 class StartedConnectionState:
-    pass
+    capabilities: Capabilities
 
 
 @dataclass(frozen=True, slots=True)
 class TunedConnectionState:
-    pass
+    capabilities: Capabilities
+    tunables: Tunables
 
 
 @dataclass(frozen=True, slots=True)
 class OpenConnectionState:
+    capabilities: Capabilities
+    tunables: Tunables
     channel_state: ChannelState = ClosedChannelState()
 
 
 @dataclass(frozen=True, slots=True)
 class ClosingConnectionState:
+    tunables: Tunables
     close_handshake: CloseHandshake
 
 
@@ -343,6 +352,22 @@ def is_acknowledgeable(
         delivery.delivery_tag == delivery_tag
         for delivery in channel_state.unacked_states
     )
+
+
+def negotiated_tunables(connection_state: ConnectionState) -> Tunables | None:
+    match connection_state:
+        case (
+            TunedConnectionState(tunables=tunables)
+            | OpenConnectionState(tunables=tunables)
+            | ClosingConnectionState(tunables=tunables)
+        ):
+            return tunables
+        case (
+            ClosedConnectionState()
+            | GreetedConnectionState()
+            | StartedConnectionState()
+        ):
+            return None
 
 
 def has_prefetch_space(
@@ -852,7 +877,12 @@ def to_closing_connection_state(
 ) -> ModelState:
     state = owe_only_replies_to(state, m.ConnectionClose)
     state = requeue_unacked(state, connection_state)
-    state = replace(state, connection_state=ClosingConnectionState(OwedCloseOk()))
+    state = replace(
+        state,
+        connection_state=ClosingConnectionState(
+            tunables=connection_state.tunables, close_handshake=OwedCloseOk()
+        ),
+    )
     return state
 
 
@@ -895,18 +925,25 @@ def to_greeted_connection_state(
 
 
 def to_started_connection_state(
-    state: ModelState, connection_state: GreetedConnectionState
+    state: ModelState,
+    connection_state: GreetedConnectionState,
+    capabilities: Capabilities,
 ) -> ModelState:
     state = owe_no_replies(state)
-    state = replace(state, connection_state=StartedConnectionState())
+    state = replace(state, connection_state=StartedConnectionState(capabilities))
     return state
 
 
 def to_tuned_connection_state(
-    state: ModelState, connection_state: StartedConnectionState
+    state: ModelState,
+    connection_state: StartedConnectionState,
+    tunables: Tunables,
 ) -> ModelState:
     state = owe_no_replies(state)
-    state = replace(state, connection_state=TunedConnectionState())
+    state = replace(
+        state,
+        connection_state=TunedConnectionState(connection_state.capabilities, tunables),
+    )
     return state
 
 
@@ -914,7 +951,12 @@ def to_open_connection_state(
     state: ModelState, connection_state: TunedConnectionState
 ) -> ModelState:
     state = owe_no_replies(state)
-    state = replace(state, connection_state=OpenConnectionState())
+    state = replace(
+        state,
+        connection_state=OpenConnectionState(
+            connection_state.capabilities, connection_state.tunables
+        ),
+    )
     return state
 
 
