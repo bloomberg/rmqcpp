@@ -679,6 +679,21 @@ class ConnectionTests : public ::testing::Test {
 
         return conn;
     }
+
+    bsl::shared_ptr<rmqamqp::SendChannel>
+    createOpenSendChannel(const bsl::shared_ptr<rmqamqp::Connection>& conn)
+    {
+        EXPECT_CALL(*d_channelFactory,
+                    createSendChannel(_, _, _, _, _, _, _, _))
+            .WillOnce(DoAll(SendChannelCreated(bsl::ref(d_channelFactory)),
+                            Return(d_sendChannel)));
+        EXPECT_CALL(*d_sendChannel, open());
+
+        return conn->createSendChannel(
+            rmqt::Topology(),
+            bsl::make_shared<rmqt::Exchange>("exchange"),
+            d_retryHandlerChannel);
+    }
 };
 
 } // namespace
@@ -1202,6 +1217,76 @@ TEST_F(ConnectionTests, DisconnectTriggersChannelReset)
     }
 
     // 4. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ChannelsResetOnceWhenCloseSent)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        bsl::shared_ptr<rmqamqp::SendChannel> channel =
+            createOpenSendChannel(conn);
+
+        bool channelReset = false;
+        EXPECT_CALL(*d_sendChannel, reset(false))
+            .WillOnce(DoAll(Assign(&channelReset, true),
+                            Return(rmqamqp::Channel::KEEP)));
+
+        expectCloseFrame(false);
+        conn->close(&noopCloseHandler);
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(conn->state(),
+                    Eq(rmqamqp::Connection::CONNECTION_CLOSE_SENT_EXIT));
+        EXPECT_TRUE(channelReset);
+    }
+
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ChannelFramesDiscardedAfterCloseSent)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        bsl::shared_ptr<rmqamqp::SendChannel> channel =
+            createOpenSendChannel(conn);
+        const uint16_t channelId =
+            conn->channelMap().getSendChannels().begin()->first;
+
+        EXPECT_CALL(*d_sendChannel, reset(false))
+            .WillRepeatedly(Return(rmqamqp::Channel::KEEP));
+        EXPECT_CALL(*d_sendChannel, processReceived(_)).Times(0);
+
+        expectCloseFrame(false);
+        Frame ackFrame;
+        Framer::makeMethodFrame(
+            &ackFrame, channelId, Method(BasicMethod(BasicAck(1, false))));
+        d_replayFrame.pushInbound(bsl::make_shared<SerializedFrame>(ackFrame));
+        expectCloseOkFrame(false);
+
+        conn->close(&noopCloseHandler);
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        feedNextFrame();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::DISCONNECTED));
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+    }
+
     d_eventLoop.run();
 }
 

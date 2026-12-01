@@ -63,6 +63,20 @@ namespace {
 
 void noopWriteHandler() {}
 
+bool isClosingState(Connection::State state)
+{
+    switch (state) {
+        case Connection::CONNECTION_CLOSE_SENT_EXIT:
+        case Connection::CONNECTION_CLOSE_SENT_RECONNECT:
+        case Connection::CONNECTION_CLOSE_RECEIVED:
+        case Connection::CONNECTION_CLOSEOK_SENT:
+        case Connection::CONNECTION_CLOSED:
+            return true;
+        default:
+            return false;
+    }
+}
+
 template <typename A, typename B>
 rmqt::Result<A> passOnSuccessImpl(const bsl::shared_ptr<A>& item,
                                   const rmqt::Result<B>& result)
@@ -247,6 +261,7 @@ Connection::Connection(
 , d_closeRequested(false)
 , d_connectStartTime()
 , d_hasBeenConnected(false)
+, d_hasBeenConnectedOnCurrentSocket(false)
 , d_vhostTags()
 , d_connectionName(name)
 {
@@ -406,8 +421,15 @@ void Connection::socketError(const bsl::weak_ptr<Connection>& weakConn,
 
 void Connection::updateState(State state)
 {
+    const bool wasConnected = d_state == CONNECTED && state != CONNECTED;
+
     d_state = state;
     BALL_LOG_TRACE << "State now set to: " << d_state;
+
+    if (wasConnected) {
+        d_channels.resetAll();
+        d_hasBeenConnectedOnCurrentSocket = true;
+    }
 }
 
 void Connection::onCloseOkWritten() { closeSocket(WILL_RETRY); }
@@ -611,7 +633,12 @@ void Connection::socketShutdown(DisconnectType dcType,
                       << ". Error code " << code;
     }
 
-    d_channels.resetAll();
+    updateState(DISCONNECTED);
+
+    if (!d_hasBeenConnectedOnCurrentSocket) {
+        d_channels.resetAll();
+    }
+    d_hasBeenConnectedOnCurrentSocket = false;
 
     // Clear buffered frames in the framer
     d_framer = Framer();
@@ -625,7 +652,6 @@ void Connection::socketShutdown(DisconnectType dcType,
 
     d_metricPublisher->publishCounter("disconnect_events", 1, d_vhostTags);
 
-    updateState(DISCONNECTED);
     if (willRetry) {
         // The connection is down and will be retried: either an establishment
         // attempt failed or an established connection was lost. Schedule the
@@ -882,6 +908,10 @@ void Connection::processNextFrame(const rmqamqpt::Frame& frame)
             connectionException(rmqamqpt::Constants::NOT_IMPLEMENTED,
                                 "Not implemented non-method frame");
         }
+    }
+    else if (isClosingState(d_state)) {
+        BALL_LOG_DEBUG << "Discarding message on channel " << channel
+                       << " received while closing: " << received;
     }
     else {
         // Handle channel messages

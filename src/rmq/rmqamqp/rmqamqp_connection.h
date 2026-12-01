@@ -215,6 +215,7 @@ class Connection : public bsl::enable_shared_from_this<Connection>,
     bool d_hasBeenConnected; // For metrics purposes -- indicates whether this
                              // instance has successfully connected at least
                              // once so far
+    bool d_hasBeenConnectedOnCurrentSocket;
 
     bsl::vector<bsl::pair<bsl::string, bsl::string> > d_vhostTags;
     bsl::string d_connectionName;

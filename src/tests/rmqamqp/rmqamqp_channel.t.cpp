@@ -227,6 +227,17 @@ TEST_F(ChannelTests, GracefulCloseOnClosedChannelNeverReopens)
     mockChannel->open();
 }
 
+TEST_F(ChannelTests, GracefulCloseOnClosedChannelCleansUpOnNextReset)
+{
+    bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(d_topology);
+
+    EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
+
+    mockChannel->gracefulClose();
+
+    EXPECT_THAT(mockChannel->reset(), Eq(rmqamqp::Channel::CLEANUP));
+}
+
 TEST_F(ChannelTests, GracefulCloseWhileClosingCleansUpOnCloseOk)
 {
     bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(d_topology);
