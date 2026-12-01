@@ -51,6 +51,7 @@
 namespace BloombergLP {
 namespace rmqamqpt {
 class ConnectionMethod;
+class ConnectionStart;
 class ConnectionTune;
 class Method;
 } // namespace rmqamqpt
@@ -223,7 +224,11 @@ class Connection : public bsl::enable_shared_from_this<Connection>,
     void initiateConnect();
 
     // ConnectionMethods
-    void sendConnectionStartOk();
+    /// Select a SASL mechanism and reply with Connection.Start-ok. The
+    /// mechanism comes from the configured rmqt::Credentials and must be one
+    /// the broker advertised in `start.mechanisms()`. If it is not, no
+    /// Start-ok is sent and the connection is dropped.
+    void sendConnectionStartOk(const rmqamqpt::ConnectionStart& start);
     /// Negotiate the tune parameters and reply with Connection.Tune-ok.
     /// \return false if the negotiated frame-max is unusable, in which case
     ///         no Tune-ok was sent and a Connection.Close has been issued
