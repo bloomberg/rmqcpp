@@ -106,8 +106,16 @@ class ConsumerImpl : public rmqp::Consumer,
 
     void ackMessage(const rmqt::ConsumerAck& ack);
 
-    bool unpackTransformations(rmqt::Message& dstMessage,
-                               const rmqt::Message& srcMessage);
+    /// Undo the transformations listed in the rmqp::TransformHeader::k_ORDER
+    /// header of `srcMessage` into `dstMessage`, which is only set on `NONE`
+    /// or `OK`
+    rmqt::TransformState::Value
+    unpackTransformations(rmqt::Message& dstMessage,
+                          const rmqt::Message& srcMessage);
+
+    /// Return the registered transformer named `name`, or an empty shared_ptr
+    bsl::shared_ptr<rmqp::MessageTransformer>
+    findTransformer(const bsl::string& name) const;
 
     /// Called from the event loop thread with a received message
     /// This class dispatches this call onto a threadpool thread

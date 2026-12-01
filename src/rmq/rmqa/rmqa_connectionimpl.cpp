@@ -118,6 +118,21 @@ rmqt::Result<rmqp::Producer> setupProducer(
                                                       sendChannel.returnCode());
 }
 
+/// Return an error unless `transformers` can be registered together on a
+/// consumer, i.e. their names pass rmqp::TransformHeader::validateNames
+rmqt::Result<> validateTransformers(
+    const bsl::vector<bsl::shared_ptr<rmqp::MessageTransformer> >& transformers)
+{
+    bsl::vector<bsl::string> names;
+    for (bsl::vector<bsl::shared_ptr<rmqp::MessageTransformer> >::const_iterator
+             it = transformers.begin();
+         it != transformers.end();
+         ++it) {
+        names.push_back((*it)->name());
+    }
+    return rmqp::TransformHeader::validateNames(names);
+}
+
 bool DoesExist(const bsl::shared_ptr<rmqt::Exchange>& element,
                const bsl::shared_ptr<rmqt::Exchange>& exchange)
 {
@@ -319,6 +334,16 @@ rmqt::Future<rmqp::Consumer> ConnectionImpl::createConsumerAsync(
 
         return rmqt::Future<rmqp::Consumer>(
             rmqt::Result<rmqp::Consumer>("close() has been called"));
+    }
+
+    const rmqt::Result<> validTransformers =
+        validateTransformers(consumerConfig.transformers());
+    if (!validTransformers) {
+        BALL_LOG_ERROR << "Invalid consumer transformers: "
+                       << validTransformers.error();
+
+        return rmqt::Future<rmqp::Consumer>(
+            rmqt::Result<rmqp::Consumer>(validTransformers.error()));
     }
 
     bsl::shared_ptr<rmqp::Consumer::ConsumerFunc> consumerFn =

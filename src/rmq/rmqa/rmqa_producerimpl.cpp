@@ -28,6 +28,7 @@
 #include <bslma_managedptr.h>
 #include <bslmt_lockguard.h>
 #include <bslmt_mutex.h>
+#include <bsls_assert.h>
 #include <bsls_systemtime.h>
 #include <bsls_timeinterval.h>
 
@@ -222,6 +223,22 @@ rmqt::Message ProducerImpl::prepareMessageForSending(
 void ProducerImpl::addTransformer(
     const bsl::shared_ptr<rmqp::MessageTransformer>& transformer)
 {
+    BSLS_ASSERT(transformer);
+
+    bsl::vector<bsl::string> names;
+    for (bsl::vector<bsl::shared_ptr<rmqp::MessageTransformer> >::const_iterator
+             it = d_transformers.begin();
+         it != d_transformers.end();
+         ++it) {
+        names.push_back((*it)->name());
+    }
+    names.push_back(transformer->name());
+
+    const rmqt::Result<> valid = rmqp::TransformHeader::validateNames(names);
+    if (!valid) {
+        BALL_LOG_ERROR << "Not adding transformer: " << valid.error();
+        return;
+    }
     d_transformers.push_back(transformer);
 }
 
@@ -264,29 +281,51 @@ bool ProducerImpl::applyTransformations(rmqt::Message& dstMessage,
         props.headers = bsl::make_shared<rmqt::FieldTable>();
     }
 
+    // Transformations which ran, in application order
+    bsl::string appliedTransformers;
+
     // Apply all transformations
     for (bsl::vector<bsl::shared_ptr<rmqp::MessageTransformer> >::iterator it =
              d_transformers.begin();
          it != d_transformers.end();
          ++it) {
-        rmqt::Result<bool> r = (*it)->transform(rawData, props);
+        const rmqt::Result<bool> r = (*it)->transform(rawData, props);
         if (!r) {
             BALL_LOG_ERROR << "Transformation " << (*it)->name()
                            << " failed: " << r.error();
             return false;
         }
         else if (*r.value()) {
+            // addTransformer validated the name
+            const bsl::string markerHeader =
+                rmqp::TransformHeader::markerHeader((*it)->name());
             if (!props.headers
-                     ->emplace("sdk.transform." + (*it)->name(),
+                     ->emplace(markerHeader,
                                rmqt::FieldValue(bsl::string("ok")))
                      .second) {
-                BALL_LOG_ERROR << "Transformation header 'sdk.transform."
-                               << (*it)->name() << "' already exists";
+                BALL_LOG_ERROR << "Transformation header '" << markerHeader
+                               << "' already exists";
                 return false;
             }
+            if (!appliedTransformers.empty()) {
+                appliedTransformers += rmqp::TransformHeader::k_SEPARATOR;
+            }
+            appliedTransformers += (*it)->name();
         }
         else {
             BALL_LOG_DEBUG << "Transformation " << (*it)->name() << " ignored";
+        }
+    }
+
+    if (!appliedTransformers.empty()) {
+        if (!props.headers
+                 ->emplace(rmqp::TransformHeader::k_ORDER,
+                           rmqt::FieldValue(appliedTransformers))
+                 .second) {
+            BALL_LOG_ERROR << "Transformation header '"
+                           << rmqp::TransformHeader::k_ORDER
+                           << "' already exists";
+            return false;
         }
     }
 

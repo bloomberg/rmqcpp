@@ -19,6 +19,11 @@
 #include <rmqt_message.h>
 #include <rmqt_result.h>
 
+#include <bdlf_bind.h>
+#include <bslma_default.h>
+#include <bslmt_threadutil.h>
+
+#include <bsl_cstddef.h>
 #include <bsl_memory.h>
 #include <bsl_string.h>
 #include <bsl_utility.h>
@@ -26,6 +31,10 @@
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+
+#ifdef RMQCPP_ENABLE_COMPRESSION
+#include <zstd.h>
+#endif
 
 using namespace BloombergLP;
 using namespace rmqa;
@@ -173,6 +182,334 @@ TEST(MessageBuilderTests, ChainedCompressionIsValid)
     EXPECT_THAT(data->size(), Eq(s.size()));
     for (uint64_t i = 0; i < data->size(); ++i) {
         EXPECT_THAT((*data)[i], Eq(s[i]));
+    }
+}
+
+TEST(MessageBuilderTests, IncompressibleDataIsNotCompressed)
+{
+    // Pseudo-random bytes do not compress
+    bsl::vector<uint8_t> bytes(16 * 1024);
+    uint32_t state = 12345;
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        state    = state * 1103515245 + 12345;
+        bytes[i] = static_cast<uint8_t>(state >> 16);
+    }
+    rmqt::Message message(
+        bsl::make_shared<bsl::vector<uint8_t> >(bytes.begin(), bytes.end()));
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    TransformerTester::test(
+        *transformer.value(), message, TransformerTester::IGNORED);
+}
+
+TEST(MessageBuilderTests, DecompressionAcceptsNarrowSizeHeader)
+{
+    bsl::string s = bsl::string(16 * 1024, 'x');
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(), s.cend());
+    rmqt::Properties props;
+    props.headers = bsl::make_shared<rmqt::FieldTable>();
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+    ASSERT_TRUE(transformer.value()->transform(data, props));
+
+    (*props.headers)["sdk.transform.compression.size"] =
+        rmqt::FieldValue(static_cast<int32_t>(s.size()));
+
+    EXPECT_TRUE(transformer.value()->inverseTransform(data, props));
+    EXPECT_THAT(*data, Eq(bsl::vector<uint8_t>(s.cbegin(), s.cend())));
+}
+
+TEST(MessageBuilderTests, CompressionAllocatesMissingHeaders)
+{
+    bsl::string s = bsl::string(16 * 1024, 'x');
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(), s.cend());
+    rmqt::Properties props;
+    ASSERT_FALSE(props.headers);
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    rmqt::Result<bool> result = transformer.value()->transform(data, props);
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(*result.value());
+    ASSERT_TRUE(props.headers);
+
+    EXPECT_TRUE(transformer.value()->inverseTransform(data, props));
+    EXPECT_THAT(*data, Eq(bsl::vector<uint8_t>(s.cbegin(), s.cend())));
+}
+
+TEST(MessageBuilderTests, DecompressionWithoutHeadersFails)
+{
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(10, 'x');
+    rmqt::Properties props;
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    EXPECT_FALSE(transformer.value()->inverseTransform(data, props));
+}
+
+TEST(MessageBuilderTests, DecompressionRejectsMismatchedSizeHeader)
+{
+    bsl::string s = bsl::string(16 * 1024, 'x');
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(), s.cend());
+    rmqt::Properties props;
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+    ASSERT_TRUE(transformer.value()->transform(data, props));
+
+    // Must be rejected before allocating
+    (*props.headers)["sdk.transform.compression.size"] =
+        rmqt::FieldValue(static_cast<int64_t>(s.size() + 1));
+    const bsl::vector<uint8_t> compressed = *data;
+
+    rmqt::Result<> result = transformer.value()->inverseTransform(data, props);
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), HasSubstr("does not match the zstd frame"));
+    EXPECT_THAT(*data, Eq(compressed));
+}
+
+namespace {
+/// Return `s` compressed into a zstd frame which does not declare its size
+bsl::vector<uint8_t> compressWithoutContentSize(const bsl::string& s)
+{
+    ZSTD_CCtx* context = ZSTD_createCCtx();
+    ZSTD_CCtx_setParameter(context, ZSTD_c_contentSizeFlag, 0);
+    bsl::vector<uint8_t> frame(ZSTD_compressBound(s.size()));
+    const size_t size =
+        ZSTD_compress2(context, frame.data(), frame.size(), s.data(), s.size());
+    ZSTD_freeCCtx(context);
+    EXPECT_FALSE(ZSTD_isError(size));
+    frame.resize(size);
+    return frame;
+}
+
+rmqt::Properties compressionHeaders(int64_t size)
+{
+    rmqt::Properties props;
+    props.headers = bsl::make_shared<rmqt::FieldTable>();
+    (*props.headers)["sdk.transform.compression.alg"] =
+        rmqt::FieldValue(bsl::string("zstd"));
+    (*props.headers)["sdk.transform.compression.size"] = rmqt::FieldValue(size);
+    return props;
+}
+} // namespace
+
+TEST(MessageBuilderTests, DecompressionAcceptsFrameWithoutContentSize)
+{
+    const bsl::string s = bsl::string(16 * 1024, 'x');
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(compressWithoutContentSize(s));
+    rmqt::Properties props = compressionHeaders(s.size());
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    EXPECT_TRUE(transformer.value()->inverseTransform(data, props));
+    EXPECT_THAT(*data, Eq(bsl::vector<uint8_t>(s.cbegin(), s.cend())));
+}
+
+TEST(MessageBuilderTests, DecompressionRejectsSizeAboveLimit)
+{
+    const bsl::string s = bsl::string(16 * 1024, 'x');
+
+    // A frame which does not declare its size can not be checked against
+    // the size header, so only the limit stops a large allocation
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(compressWithoutContentSize(s));
+    rmqt::Properties props = compressionHeaders(static_cast<int64_t>(1) << 40);
+    const bsl::vector<uint8_t> received = *data;
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+    rmqt::Result<> result = transformer.value()->inverseTransform(data, props);
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), HasSubstr("exceeds the limit"));
+    EXPECT_THAT(*data, Eq(received));
+
+    // A matching frame and size header are still subject to the limit
+    rmqt::Result<rmqp::MessageTransformer> limited =
+        rmqa::CompressionTransformer::create(s.size() - 1);
+    data  = bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(), s.cend());
+    props = rmqt::Properties();
+    ASSERT_TRUE(transformer.value()->transform(data, props));
+    result = limited.value()->inverseTransform(data, props);
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), HasSubstr("exceeds the limit"));
+
+    // Up to the limit is accepted
+    limited = rmqa::CompressionTransformer::create(s.size());
+    EXPECT_TRUE(limited.value()->inverseTransform(data, props));
+    EXPECT_THAT(*data, Eq(bsl::vector<uint8_t>(s.cbegin(), s.cend())));
+}
+
+TEST(MessageBuilderTests, CompressionSkipsDataAboveLimit)
+{
+    const bsl::string s = bsl::string(16 * 1024, 'x');
+    rmqt::Message message(
+        bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(), s.cend()));
+
+    // A consumer with the same limit could not decompress it
+    rmqt::Result<rmqp::MessageTransformer> limited =
+        rmqa::CompressionTransformer::create(s.size() - 1);
+    TransformerTester::test(
+        *limited.value(), message, TransformerTester::IGNORED);
+
+    // Up to the limit is compressed
+    limited = rmqa::CompressionTransformer::create(s.size());
+    TransformerTester::test(
+        *limited.value(), message, TransformerTester::SUCCESS);
+}
+
+TEST(MessageBuilderTests, CreateRejectsLimitBelowMinimumCompressedSize)
+{
+    EXPECT_FALSE(rmqa::CompressionTransformer::create(
+        rmqa::CompressionTransformer::k_MIN_COMPRESSED_SIZE - 1));
+    EXPECT_FALSE(rmqa::CompressionTransformer::create(0));
+    EXPECT_TRUE(rmqa::CompressionTransformer::create(
+        rmqa::CompressionTransformer::k_MIN_COMPRESSED_SIZE));
+}
+
+TEST(MessageBuilderTests, CompressionCompressesFromMinimumSize)
+{
+    const bsl::size_t minSize =
+        rmqa::CompressionTransformer::k_MIN_COMPRESSED_SIZE;
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    const rmqt::Message below(
+        bsl::make_shared<bsl::vector<uint8_t> >(minSize - 1, 'x'));
+    TransformerTester::test(
+        *transformer.value(), below, TransformerTester::IGNORED);
+
+    const rmqt::Message atMinimum(
+        bsl::make_shared<bsl::vector<uint8_t> >(minSize, 'x'));
+    TransformerTester::test(
+        *transformer.value(), atMinimum, TransformerTester::SUCCESS);
+}
+
+TEST(MessageBuilderTests, CompressedDataHasNoUnusedCapacity)
+{
+    const bsl::string s = bsl::string(16 * 1024, 'x');
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(), s.cend());
+    rmqt::Properties props;
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+    rmqt::Result<bool> result = transformer.value()->transform(data, props);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(*result.value());
+    EXPECT_THAT(data->capacity(), Eq(data->size()));
+}
+
+TEST(MessageBuilderTests, DecompressionRejectsDataAfterFrame)
+{
+    const bsl::string s              = bsl::string(16 * 1024, 'x');
+    const bsl::vector<uint8_t> frame = compressWithoutContentSize(s);
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    // Trailing bytes
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(frame);
+    data->push_back('j');
+    rmqt::Properties props        = compressionHeaders(s.size());
+    bsl::vector<uint8_t> received = *data;
+    rmqt::Result<> result = transformer.value()->inverseTransform(data, props);
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), HasSubstr("data after the zstd frame"));
+    EXPECT_THAT(*data, Eq(received));
+
+    // A second frame, even though together they decompress to the size
+    data = bsl::make_shared<bsl::vector<uint8_t> >(frame);
+    data->insert(data->end(), frame.begin(), frame.end());
+    props    = compressionHeaders(2 * s.size());
+    received = *data;
+    result   = transformer.value()->inverseTransform(data, props);
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), HasSubstr("data after the zstd frame"));
+    EXPECT_THAT(*data, Eq(received));
+}
+
+TEST(MessageBuilderTests, CompressionReplacesExistingHeaders)
+{
+    const bsl::string s = bsl::string(16 * 1024, 'x');
+    bsl::shared_ptr<bsl::vector<uint8_t> > data =
+        bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(), s.cend());
+    rmqt::Properties props;
+    props.headers = bsl::make_shared<rmqt::FieldTable>();
+    (*props.headers)["sdk.transform.compression.alg"] =
+        rmqt::FieldValue(bsl::string("lz4"));
+    (*props.headers)["sdk.transform.compression.size"] =
+        rmqt::FieldValue(static_cast<int64_t>(5));
+
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    rmqt::Result<bool> result = transformer.value()->transform(data, props);
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(*result.value());
+    EXPECT_THAT(
+        (*props.headers)["sdk.transform.compression.alg"].the<bsl::string>(),
+        Eq("zstd"));
+    EXPECT_THAT(
+        (*props.headers)["sdk.transform.compression.size"].the<int64_t>(),
+        Eq(static_cast<int64_t>(s.size())));
+
+    EXPECT_TRUE(transformer.value()->inverseTransform(data, props));
+    EXPECT_THAT(*data, Eq(bsl::vector<uint8_t>(s.cbegin(), s.cend())));
+}
+
+TEST(MessageBuilderTests, CompressionFromMultipleThreads)
+{
+    rmqt::Result<rmqp::MessageTransformer> transformer =
+        rmqa::CompressionTransformer::create();
+
+    struct Worker {
+        static void run(rmqp::MessageTransformer* transformer, bool* ok)
+        {
+            *ok = true;
+            for (int i = 0; i < 200; ++i) {
+                bsl::string s = bsl::to_string(i) + bsl::string(16 * 1024, 'y');
+                bsl::shared_ptr<bsl::vector<uint8_t> > data =
+                    bsl::make_shared<bsl::vector<uint8_t> >(s.cbegin(),
+                                                            s.cend());
+                rmqt::Properties props;
+                props.headers        = bsl::make_shared<rmqt::FieldTable>();
+                rmqt::Result<bool> r = transformer->transform(data, props);
+                if (!r || !*r.value() ||
+                    !transformer->inverseTransform(data, props) ||
+                    *data != bsl::vector<uint8_t>(s.cbegin(), s.cend())) {
+                    *ok = false;
+                }
+            }
+        }
+    };
+
+    const int k_NUM_THREADS = 8;
+    bslmt::ThreadUtil::Handle handles[k_NUM_THREADS];
+    bool ok[k_NUM_THREADS];
+    for (int i = 0; i < k_NUM_THREADS; ++i) {
+        ASSERT_EQ(0,
+                  bslmt::ThreadUtil::createWithAllocator(
+                      &handles[i],
+                      bdlf::BindUtil::bind(
+                          &Worker::run, transformer.value().get(), &ok[i]),
+                      bslma::Default::globalAllocator()));
+    }
+    for (int i = 0; i < k_NUM_THREADS; ++i) {
+        bslmt::ThreadUtil::join(handles[i]);
+        EXPECT_TRUE(ok[i]);
     }
 }
 #endif // RMQCPP_ENABLE_COMPRESSION

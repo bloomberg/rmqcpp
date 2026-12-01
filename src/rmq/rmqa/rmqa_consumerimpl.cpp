@@ -31,6 +31,7 @@
 
 #include <bdlf_bind.h>
 #include <bsl_memory.h>
+#include <bsl_set.h>
 #include <bsl_string.h>
 #include <bsl_vector.h>
 #include <bslmt_lockguard.h>
@@ -40,6 +41,47 @@ namespace BloombergLP {
 namespace rmqa {
 namespace {
 BALL_LOG_SET_NAMESPACE_CATEGORY("RMQA.CONSUMERIMPL")
+
+/// Return the name of a transformation with a marker header in `headers`
+/// which is not in `listed`, or an empty string if there is none
+bsl::string findUnlistedMarker(const rmqt::FieldTable& headers,
+                               const bsl::set<bsl::string>& listed)
+{
+    const bsl::string prefix(rmqp::TransformHeader::k_MARKER_PREFIX);
+    for (rmqt::FieldTable::const_iterator it = headers.begin();
+         it != headers.end();
+         ++it) {
+        // A transformation's own headers are `sdk.transform.<name>.<header>`.
+        // Names can not contain '.', so those are never markers, whatever
+        // their value.
+        if (it->first.size() > prefix.size() &&
+            it->first.compare(0, prefix.size(), prefix) == 0 &&
+            it->first.find('.', prefix.size()) == bsl::string::npos) {
+            const bsl::string name = it->first.substr(prefix.size());
+            if (listed.find(name) == listed.end()) {
+                return name;
+            }
+        }
+    }
+    return bsl::string();
+}
+
+/// Return the names in the `order` header value, in application order
+bsl::vector<bsl::string> splitOrder(const bsl::string& order)
+{
+    bsl::vector<bsl::string> names;
+    size_t start = 0;
+    for (;;) {
+        const size_t pos =
+            order.find(rmqp::TransformHeader::k_SEPARATOR, start);
+        if (pos == bsl::string::npos) {
+            names.push_back(order.substr(start));
+            return names;
+        }
+        names.push_back(order.substr(start, pos - start));
+        start = pos + 1;
+    }
+}
 } // namespace
 
 ConsumerImpl::Factory::~Factory() {}
@@ -189,41 +231,109 @@ void ConsumerImpl::ackMessage(const rmqt::ConsumerAck& ack)
     }
 }
 
-bool ConsumerImpl::unpackTransformations(rmqt::Message& dstMessage,
-                                         const rmqt::Message& srcMessage)
+bsl::shared_ptr<rmqp::MessageTransformer>
+ConsumerImpl::findTransformer(const bsl::string& name) const
 {
-    // Unpack source message
+    for (bsl::vector<bsl::shared_ptr<rmqp::MessageTransformer> >::const_iterator
+             it = d_transformers.begin();
+         it != d_transformers.end();
+         ++it) {
+        if ((*it)->name() == name) {
+            return *it;
+        }
+    }
+    return bsl::shared_ptr<rmqp::MessageTransformer>();
+}
+
+rmqt::TransformState::Value
+ConsumerImpl::unpackTransformations(rmqt::Message& dstMessage,
+                                    const rmqt::Message& srcMessage)
+{
+    rmqt::Properties properties = srcMessage.properties();
+    if (!properties.headers) {
+        dstMessage = srcMessage;
+        return rmqt::TransformState::NONE;
+    }
+
+    const rmqt::FieldTable::const_iterator orderIt =
+        properties.headers->find(rmqp::TransformHeader::k_ORDER);
+    if (orderIt == properties.headers->end()) {
+        if (!findUnlistedMarker(*properties.headers, bsl::set<bsl::string>())
+                 .empty()) {
+            BALL_LOG_ERROR << "Transformation marker header without the "
+                           << rmqp::TransformHeader::k_ORDER << " header";
+            return rmqt::TransformState::ERROR_TRANSFORM_INVALID_HEADER;
+        }
+        dstMessage = srcMessage;
+        return rmqt::TransformState::NONE;
+    }
+    if (!orderIt->second.is<bsl::string>()) {
+        BALL_LOG_ERROR << "Invalid " << rmqp::TransformHeader::k_ORDER
+                       << " header: expected a string";
+        return rmqt::TransformState::ERROR_TRANSFORM_INVALID_HEADER;
+    }
+
+    // Trust the header only if a producer could have written it
+    const bsl::vector<bsl::string> names =
+        splitOrder(orderIt->second.the<bsl::string>());
+    const rmqt::Result<> valid = rmqp::TransformHeader::validateNames(names);
+    if (!valid) {
+        BALL_LOG_ERROR << "Invalid " << rmqp::TransformHeader::k_ORDER
+                       << " header '" << orderIt->second.the<bsl::string>()
+                       << "': " << valid.error();
+        return rmqt::TransformState::ERROR_TRANSFORM_INVALID_HEADER;
+    }
+    const bsl::string unlisted = findUnlistedMarker(
+        *properties.headers, bsl::set<bsl::string>(names.begin(), names.end()));
+    if (!unlisted.empty()) {
+        BALL_LOG_ERROR << unlisted
+                       << " has a marker header but is not listed in the "
+                       << rmqp::TransformHeader::k_ORDER << " header";
+        return rmqt::TransformState::ERROR_TRANSFORM_INVALID_HEADER;
+    }
+    for (bsl::vector<bsl::string>::const_iterator it = names.begin();
+         it != names.end();
+         ++it) {
+        if (properties.headers->find(rmqp::TransformHeader::markerHeader(
+                *it)) == properties.headers->end()) {
+            BALL_LOG_ERROR << *it
+                           << " is listed as a message transformation but its "
+                              "marker header is missing";
+            return rmqt::TransformState::ERROR_TRANSFORM_INVALID_HEADER;
+        }
+    }
+
     bsl::shared_ptr<bsl::vector<uint8_t> > rawData =
         bsl::make_shared<bsl::vector<uint8_t> >(srcMessage.payload(),
                                                 srcMessage.payload() +
                                                     srcMessage.payloadSize());
-    rmqt::Properties properties = srcMessage.properties();
 
-    // Undo all transformations
-    for (bsl::vector<
-             bsl::shared_ptr<rmqp::MessageTransformer> >::reverse_iterator it =
-             d_transformers.rbegin();
-         it != d_transformers.rend();
+    // Undo the last applied first
+    for (bsl::vector<bsl::string>::const_reverse_iterator it = names.rbegin();
+         it != names.rend();
          ++it) {
-        bsl::string headerName = "sdk.transform." + (*it)->name();
-        if (!properties.headers ||
-            properties.headers->find(headerName) == properties.headers->end()) {
-            BALL_LOG_DEBUG << "No transformation header found for "
-                           << (*it)->name();
-            continue; // No transformation header, skip
+        const bsl::string& name = *it;
+
+        const bsl::shared_ptr<rmqp::MessageTransformer> transformer =
+            findTransformer(name);
+        if (!transformer) {
+            BALL_LOG_ERROR << "No transformer registered to undo " << name;
+            return rmqt::TransformState::ERROR_TRANSFORM_UNREGISTERED;
         }
-        rmqt::Result<> r = (*it)->inverseTransform(rawData, properties);
+
+        const rmqt::Result<> r =
+            transformer->inverseTransform(rawData, properties);
         if (!r) {
-            BALL_LOG_ERROR << "Inverse transformation " << (*it)->name()
+            BALL_LOG_ERROR << "Inverse transformation " << name
                            << " failed: " << r.error();
-            return false;
+            return rmqt::TransformState::ERROR_TRANSFORM_FAILURE;
         }
-        properties.headers->erase(headerName); // Remove transformation header
+        properties.headers->erase(rmqp::TransformHeader::markerHeader(name));
     }
 
-    // Pack into destination message
+    properties.headers->erase(rmqp::TransformHeader::k_ORDER);
     dstMessage = rmqt::Message(rawData, properties);
-    return true;
+    return rmqt::TransformState::OK;
 }
 
 void ConsumerImpl::threadPoolHandleMessage(
@@ -239,22 +349,40 @@ void ConsumerImpl::threadPoolHandleMessage(
         return;
     }
 
+    // A consumer without transformers delivers messages as received
+    const bool unpack = consumer->d_transformers.size() > 0;
+
     rmqt::Message untransformedMsg;
-    if (consumer->d_transformers.size() > 0) {
-        if (!consumer->unpackTransformations(untransformedMsg, message)) {
+    rmqt::TransformState::Value transformState = rmqt::TransformState::NONE;
+    if (unpack) {
+        transformState =
+            consumer->unpackTransformations(untransformedMsg, message);
+        if (transformState != rmqt::TransformState::NONE &&
+            transformState != rmqt::TransformState::OK) {
             BALL_LOG_ERROR << "Failed to undo transformations to message "
-                           << message.guid();
-            return;
+                           << message.guid() << ": "
+                           << rmqt::TransformState::toString(transformState);
+            // Deliver the message as received, flagged on the envelope
+            untransformedMsg = message;
         }
     }
-    const rmqt::Message& realMsg =
-        consumer->d_transformers.size() > 0 ? untransformedMsg : message;
+    const rmqt::Message& realMsg = unpack ? untransformedMsg : message;
+
+    const rmqt::Envelope deliveredEnvelope(envelope.deliveryTag(),
+                                           envelope.channelLifetimeId(),
+                                           envelope.consumerTag(),
+                                           envelope.exchange(),
+                                           envelope.routingKey(),
+                                           envelope.redelivered(),
+                                           transformState);
 
     using bdlf::PlaceHolders::_1;
 
     bslma::ManagedPtr<rmqa::MessageGuard> guard(
-        consumer->d_guardFactory->create(
-            realMsg, envelope, consumer->d_messageGuardCb, consumer.ptr()));
+        consumer->d_guardFactory->create(realMsg,
+                                         deliveredEnvelope,
+                                         consumer->d_messageGuardCb,
+                                         consumer.ptr()));
 
     BALL_LOG_DEBUG << "Delivering: " << *guard << " to client";
 
