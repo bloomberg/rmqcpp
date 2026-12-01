@@ -15,10 +15,11 @@
 
 from dataclasses import replace
 
-import pytest
-
 from amqp_imposter.model import (
+    DEFAULT_NEGOTIATION_OPTIONS,
+    Capabilities,
     NegotiationOptions,
+    Tunables,
     Unrepresentable,
     constants,
 )
@@ -27,11 +28,15 @@ from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import methods as m
 
 from ..helpers import (
+    channelled,
     connection_errors,
+    consume,
+    deliver,
     error_replies_to,
     greeted,
     lookup_unique_sendable,
     opening,
+    publish,
     receive_unwrap,
     send_unwrap,
     start_ok_of,
@@ -44,12 +49,14 @@ from ..helpers import (
 NEGOTIATION_OPTIONS = NegotiationOptions(
     mechanisms=("EXTERNAL", "PLAIN"),
     locales=("en_GB",),
-    publisher_confirms=False,
-    basic_nack=False,
-    consumer_cancel_notify=False,
-    channel_max=d.Short(7),
-    frame_max=d.Long(constants.FRAME_MIN_FLOOR),
-    heartbeat=d.Short(60),
+    capabilities=Capabilities(
+        publisher_confirms=False, basic_nack=False, consumer_cancel_notify=False
+    ),
+    tunables=Tunables(
+        channel_max=d.Short(7),
+        frame_max=d.Long(constants.FRAME_MIN_FLOOR),
+        heartbeat=d.Short(60),
+    ),
 )
 
 
@@ -59,11 +66,19 @@ def test_start_with_options() -> None:
     assert start == m.ConnectionStart(
         version_major=constants.PROTOCOL_MAJOR,
         version_minor=constants.PROTOCOL_MINOR,
+        server_properties=mf.Table(
+            {
+                d.ShortStr("capabilities"): mf.Table(
+                    {
+                        d.ShortStr("publisher_confirms"): False,
+                        d.ShortStr("basic.nack"): False,
+                        d.ShortStr("consumer_cancel_notify"): False,
+                    }
+                )
+            }
+        ),
         mechanisms=NEGOTIATION_OPTIONS.mechanisms,
         locales=NEGOTIATION_OPTIONS.locales,
-        publisher_confirms=NEGOTIATION_OPTIONS.publisher_confirms,
-        basic_nack=NEGOTIATION_OPTIONS.basic_nack,
-        consumer_cancel_notify=NEGOTIATION_OPTIONS.consumer_cancel_notify,
     )
 
 
@@ -71,9 +86,9 @@ def test_tune_with_options() -> None:
     tune = lookup_unique_sendable(tuning(NEGOTIATION_OPTIONS), m.ConnectionTune)
 
     assert tune == m.ConnectionTune(
-        channel_max=NEGOTIATION_OPTIONS.channel_max,
-        frame_max=NEGOTIATION_OPTIONS.frame_max,
-        heartbeat=NEGOTIATION_OPTIONS.heartbeat,
+        channel_max=NEGOTIATION_OPTIONS.tunables.channel_max,
+        frame_max=NEGOTIATION_OPTIONS.tunables.frame_max,
+        heartbeat=NEGOTIATION_OPTIONS.tunables.heartbeat,
     )
 
 
@@ -107,36 +122,82 @@ def test_open_error_closes_connection() -> None:
     assert server.receive_protocol_header() is None
 
 
-@pytest.mark.parametrize(
-    "mechanism",
-    ("whatever", ""),
-)
-def test_start_ok_contradicts_mechanism(mechanism: str) -> None:
-    # TODO edit once meaningful negotiation is implemented
+def test_start_ok_contradicts_start() -> None:
     server = greeted(NEGOTIATION_OPTIONS)
     start_ok = start_ok_of(send_unwrap(server, m.ConnectionStart))
 
     assert isinstance(
-        server.receive(replace(start_ok, mechanism=d.ShortStr(mechanism))),
+        server.receive(replace(start_ok, mechanism=d.ShortStr("whatever"))),
         Unrepresentable,
     )
-
-
-def test_start_ok_contradicts_locale() -> None:
-    # TODO edit once meaningful negotiation is implemented, we should remove this
-    server = greeted(NEGOTIATION_OPTIONS)
-    start_ok = start_ok_of(send_unwrap(server, m.ConnectionStart))
-
+    assert isinstance(
+        server.receive(replace(start_ok, mechanism=d.ShortStr(""))), Unrepresentable
+    )
     assert isinstance(
         server.receive(replace(start_ok, locale=d.ShortStr("fr_FR"))), Unrepresentable
     )
 
 
-@pytest.mark.parametrize("name", ("channel_max", "frame_max", "heartbeat"))
-def test_tune_ok_contradicts_tune(name: str) -> None:
+def test_tune_ok_contradicts_tune() -> None:
     server = tuning(NEGOTIATION_OPTIONS)
     tune_ok = tune_ok_of(send_unwrap(server, m.ConnectionTune))
-    value = getattr(tune_ok, name)
-    altered = replace(tune_ok, **{name: type(value)(value + 1)})
 
-    assert isinstance(server.receive(altered), Unrepresentable)
+    assert isinstance(
+        server.receive(replace(tune_ok, channel_max=d.Short(8))), Unrepresentable
+    )
+    assert isinstance(
+        server.receive(replace(tune_ok, frame_max=d.Long(0))), Unrepresentable
+    )
+    assert isinstance(
+        server.receive(
+            replace(tune_ok, frame_max=d.Long(constants.FRAME_MIN_FLOOR - 1))
+        ),
+        Unrepresentable,
+    )
+
+
+def test_tune_ok_negotiates() -> None:
+    unlimited = Tunables(d.Short(0), d.Long(0), d.Short(0))
+    server = tuning(replace(DEFAULT_NEGOTIATION_OPTIONS, tunables=unlimited))
+    send_unwrap(server, m.ConnectionTune)
+
+    receive_unwrap(server, m.ConnectionTuneOk(d.Short(7), d.Long(8192), d.Short(60)))
+    receive_unwrap(server, m.ConnectionOpen())
+    send_unwrap(server, m.ConnectionOpenOk)
+
+    assert server.negotiated_tunables() == Tunables(
+        d.Short(7), d.Long(8192), d.Short(60)
+    )
+
+
+def test_capabilities_not_offered() -> None:
+    server = channelled(NEGOTIATION_OPTIONS)
+    consume(server)
+    deliver(server, delivery_tag=1)
+
+    assert isinstance(server.receive(m.ConfirmSelect()), Unrepresentable)
+    assert isinstance(
+        server.receive(m.BasicNack(delivery_tag=d.LongLong(1))), Unrepresentable
+    )
+
+
+def test_capabilities_not_accepted() -> None:
+    server = greeted()
+    start = send_unwrap(server, m.ConnectionStart)
+    receive_unwrap(server, replace(start_ok_of(start), client_properties=mf.Table()))
+    receive_unwrap(server, tune_ok_of(send_unwrap(server, m.ConnectionTune)))
+    receive_unwrap(server, m.ConnectionOpen())
+    send_unwrap(server, m.ConnectionOpenOk)
+    receive_unwrap(server, m.ChannelOpen())
+    send_unwrap(server, m.ChannelOpenOk)
+    receive_unwrap(server, m.ConfirmSelect())
+    send_unwrap(server, m.ConfirmSelectOk)
+    publish(server)
+
+    assert not subsets_any_sendable(server, m.BasicNack)
+
+    consume(server)
+    deliver(server, delivery_tag=1)
+
+    assert not subsets_any_sendable(server, m.BasicCancel)
+    receive_unwrap(server, m.BasicNack(delivery_tag=d.LongLong(1)))

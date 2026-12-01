@@ -13,11 +13,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from dataclasses import replace
+
 import pytest
 
 from amqp_imposter.amqp import method_framing as fr
 from amqp_imposter.amqp import session as se
 from amqp_imposter.amqp.transcript import TranscriptEvent as ev
+from amqp_imposter.model import constants as c
 from amqp_imposter.model import domains as d
 from amqp_imposter.model import methods as m
 from amqp_imposter.model.method_scripts import Received, ScriptRule
@@ -34,7 +37,9 @@ from .helpers import (
     CONNECTION_START,
     CONNECTION_START_OK,
     CONNECTION_TUNE_OK,
+    FRAME_MAX,
     GLOBAL_CHANNEL,
+    MAX_BUFFER,
     OTHER_CHANNEL,
     SCRIPTED_REPLIES,
     SEED,
@@ -190,6 +195,85 @@ def test_wrong_channel() -> None:
     acts = session.on_ingress(encoded_method(BASIC_PUBLISH, OTHER_CHANNEL))
 
     assert has_socket_close_action(acts)
+
+
+def test_channel_max() -> None:
+    session = session_connected(STOP_WEIGHT_DRAIN)
+    session.on_ingress(fr.PROTOCOL_HEADER_091)
+    session.on_ingress(encoded_method(CONNECTION_START_OK))
+    session.on_ingress(
+        encoded_method(replace(CONNECTION_TUNE_OK, channel_max=d.Short(CHANNEL)))
+    )
+    session.on_ingress(encoded_method(m.ConnectionOpen()))
+
+    ok = session.on_ingress(encoded_method(m.ChannelOpen(), CHANNEL))
+    session.on_ingress(encoded_method(CHANNEL_CLOSE, CHANNEL))
+    too_high = session.on_ingress(encoded_method(m.ChannelOpen(), OTHER_CHANNEL))
+
+    assert not has_socket_close_action(ok)
+    assert has_socket_close_action(too_high)
+
+
+def test_frame_max() -> None:
+    frame_max = c.FRAME_MIN_FLOOR
+    session = session_connected(
+        STOP_WEIGHT_DRAIN,
+        (
+            *SCRIPTED_REPLIES,
+            ScriptRule(Received(m.BasicPublish()), then_send=m.BasicReturn()),
+        ),
+    )
+    publish = fr.MethodOnChannel(
+        CHANNEL, replace(BASIC_PUBLISH, mandatory=True, body=bytes(2 * frame_max))
+    )
+
+    acts = session.on_ingress(
+        fr.PROTOCOL_HEADER_091
+        + encoded_method(CONNECTION_START_OK)
+        + encoded_method(replace(CONNECTION_TUNE_OK, frame_max=d.Long(frame_max)))
+        + encoded_method(m.ConnectionOpen())
+        + encoded_method(m.ChannelOpen(), CHANNEL)
+        + fr.encode(publish, frame_max)
+        + fr.encode(publish, FRAME_MAX)
+    )
+    payload = b"".join(act.payload for act in acts if isinstance(act, se.SocketWrite))
+
+    assert m.BasicReturn in [
+        type(item.method)
+        for item, _ in fr.decode_many(payload, lambda: frame_max, MAX_BUFFER)
+        if isinstance(item, fr.MethodOnChannel)
+    ]
+    assert has_socket_close_action(acts)
+
+
+def test_frame_max_during_close() -> None:
+    frame_max = c.FRAME_MIN_FLOOR
+    session = session_connected(
+        STOP_WEIGHT_DRAIN,
+        (
+            ScriptRule(
+                Received(m.ConnectionClose()),
+                then_send=m.BasicDeliver(body=bytes(3 * frame_max)),
+            ),
+            *SCRIPTED_REPLIES,
+        ),
+    )
+    session.on_ingress(fr.PROTOCOL_HEADER_091)
+    session.on_ingress(encoded_method(CONNECTION_START_OK))
+    session.on_ingress(
+        encoded_method(replace(CONNECTION_TUNE_OK, frame_max=d.Long(frame_max)))
+    )
+    session.on_ingress(encoded_method(m.ConnectionOpen()))
+    session.on_ingress(encoded_method(m.ChannelOpen(), CHANNEL))
+    session.on_ingress(encoded_method(replace(BASIC_CONSUME, no_wait=True), CHANNEL))
+
+    acts = session.on_ingress(encoded_method(CONNECTION_CLOSE))
+    payload = b"".join(act.payload for act in acts if isinstance(act, se.SocketWrite))
+    assert [
+        type(item.method)
+        for item, _ in fr.decode_many(payload, lambda: frame_max, MAX_BUFFER)
+        if isinstance(item, fr.MethodOnChannel)
+    ] == [m.BasicDeliver, m.ConnectionCloseOk]
 
 
 def test_duplicate_open() -> None:

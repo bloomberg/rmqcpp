@@ -20,6 +20,7 @@ from amqp_imposter.model import (
     Unrepresentable,
 )
 from amqp_imposter.model import domains as d
+from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import methods as m
 
 from ..helpers import (
@@ -68,9 +69,17 @@ def test_open_and_close() -> None:
 def test_start_has_capabilities() -> None:
     start = lookup_unique_sendable(greeted(), m.ConnectionStart)
 
-    assert start.publisher_confirms
-    assert start.basic_nack
-    assert start.consumer_cancel_notify
+    assert start.server_properties == mf.Table(
+        {
+            d.ShortStr("capabilities"): mf.Table(
+                {
+                    d.ShortStr("publisher_confirms"): True,
+                    d.ShortStr("basic.nack"): True,
+                    d.ShortStr("consumer_cancel_notify"): True,
+                }
+            )
+        }
+    )
 
 
 def test_start_is_alone_in_bag() -> None:

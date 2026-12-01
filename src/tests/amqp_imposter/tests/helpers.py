@@ -17,6 +17,7 @@ from typing import Any
 
 from amqp_imposter.model import domains as d
 from amqp_imposter.model import generators as g
+from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import method_unification as mu
 from amqp_imposter.model import methods as m
 
@@ -25,9 +26,12 @@ EXACT_VALUES: dict[str, Any] = {
     "version_minor": d.Octet(9),
     "mechanisms": ("PLAIN", "AMQPLAIN"),
     "locales": ("en_US",),
-    "publisher_confirms": True,
-    "basic_nack": True,
-    "consumer_cancel_notify": True,
+    "server_properties": mf.Table(
+        {
+            d.ShortStr("product"): "RabbitMQ",
+            d.ShortStr("capabilities"): mf.Table({d.ShortStr("basic.nack"): True}),
+        }
+    ),
     "mechanism": d.ShortStr("PLAIN"),
     "locale": d.ShortStr("en_US"),
     "channel_max": d.Short(2047),

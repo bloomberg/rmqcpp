@@ -13,12 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
+
 from . import error_replies as er
 from . import method_fields as mf
 from . import methods as m
 from . import model_state as ms
 from .constants import (
     DELIVERY_MODES,
+    FRAME_MIN_FLOOR,
     PRIORITY_MAX,
     PRIORITY_MIN,
     PROTOCOL_MAJOR,
@@ -26,6 +29,12 @@ from .constants import (
 )
 from .domains import Long, NonEmptyShortStr, ShortStr
 from .method_fields import assert_concrete
+from .negotiation_options import (
+    Tunables,
+    client_capabilities_of,
+    intersect_capabilities,
+    server_properties_of,
+)
 
 
 def apply(state: ms.ModelState, method: m.Method) -> ms.TransitionOutcome:
@@ -45,6 +54,8 @@ def apply(state: ms.ModelState, method: m.Method) -> ms.TransitionOutcome:
 
 
 def apply_protocol_header(state: ms.ModelState) -> ms.TransitionOutcome:
+    options = state.negotiation_options
+
     match state.connection_state:
         case ms.ClosedConnectionState():
             state = ms.to_greeted_connection_state(state, state.connection_state)
@@ -53,11 +64,9 @@ def apply_protocol_header(state: ms.ModelState) -> ms.TransitionOutcome:
                 m.ConnectionStart(
                     version_major=PROTOCOL_MAJOR,
                     version_minor=PROTOCOL_MINOR,
+                    server_properties=server_properties_of(options.capabilities),
                     mechanisms=state.negotiation_options.mechanisms,
                     locales=state.negotiation_options.locales,
-                    publisher_confirms=state.negotiation_options.publisher_confirms,
-                    basic_nack=state.negotiation_options.basic_nack,
-                    consumer_cancel_notify=state.negotiation_options.consumer_cancel_notify,
                 ),
             )
             return state
@@ -100,6 +109,18 @@ def method_basic_consume_ok(consumer_tag: ShortStr) -> m.BasicConsumeOk:
         return m.BasicConsumeOk(consumer_tag=NonEmptyShortStr(consumer_tag))
 
 
+def is_ok_tune_ok(server_tunables: Tunables, tune_ok: m.ConnectionTuneOk) -> bool:
+    client_channel_max = assert_concrete(tune_ok.channel_max) or math.inf
+    client_frame_max = assert_concrete(tune_ok.frame_max) or math.inf
+
+    server_channel_max = server_tunables.channel_max or math.inf
+    server_frame_max = server_tunables.frame_max or math.inf
+
+    return client_channel_max <= server_channel_max and (
+        FRAME_MIN_FLOOR <= client_frame_max <= server_frame_max
+    )
+
+
 def apply_greeted(
     state: ms.ModelState, connection_state: ms.GreetedConnectionState, method: m.Method
 ) -> ms.TransitionOutcome:
@@ -110,13 +131,20 @@ def apply_greeted(
             assert_concrete(method.mechanism) in options.mechanisms
             and assert_concrete(method.locale) in options.locales
         ):
-            state = ms.to_started_connection_state(state, connection_state)
+            state = ms.to_started_connection_state(
+                state,
+                connection_state,
+                intersect_capabilities(
+                    options.capabilities,
+                    client_capabilities_of(assert_concrete(method.client_properties)),
+                ),
+            )
             state = ms.owe_reply(
                 state,
                 m.ConnectionTune(
-                    channel_max=options.channel_max,
-                    frame_max=options.frame_max,
-                    heartbeat=options.heartbeat,
+                    channel_max=options.tunables.channel_max,
+                    frame_max=options.tunables.frame_max,
+                    heartbeat=options.tunables.heartbeat,
                 ),
             )
             return state
@@ -132,12 +160,13 @@ def apply_started(
     options = state.negotiation_options
 
     match method:
-        case m.ConnectionTuneOk() if (
-            method.channel_max,
-            method.frame_max,
-            method.heartbeat,
-        ) == (options.channel_max, options.frame_max, options.heartbeat):
-            state = ms.to_tuned_connection_state(state, connection_state)
+        case m.ConnectionTuneOk() if is_ok_tune_ok(options.tunables, method):
+            tunables = Tunables(
+                channel_max=assert_concrete(method.channel_max),
+                frame_max=assert_concrete(method.frame_max),
+                heartbeat=assert_concrete(method.heartbeat),
+            )
+            state = ms.to_tuned_connection_state(state, connection_state, tunables)
             return state
         case _:
             return ms.Unrepresentable(method)
@@ -274,8 +303,6 @@ def apply_open_channel(
             return state
         case m.ChannelOpen():
             return owe_error(state, mf.ReplyCode.CHANNEL_ERROR, method)
-        case m.ConfirmSelect():
-            return apply_confirm_select(state, connection_state, channel_state, method)
         case m.ExchangeDeclare():
             return apply_unless_no_wait(state, method, m.ExchangeDeclareOk())
         case m.ExchangeBind():
@@ -296,10 +323,14 @@ def apply_open_channel(
             return apply_basic_publish(state, connection_state, channel_state, method)
         case m.BasicAck():
             return apply_ack(state, connection_state, channel_state, method)
-        case m.BasicNack():
-            return apply_nack(state, connection_state, channel_state, method)
         case m.BasicReject():
             return apply_reject(state, connection_state, channel_state, method)
+        case m.BasicNack() if state.negotiation_options.capabilities.basic_nack:
+            return apply_nack(state, connection_state, channel_state, method)
+        case m.ConfirmSelect() if (
+            state.negotiation_options.capabilities.publisher_confirms
+        ):
+            return apply_confirm_select(state, connection_state, channel_state, method)
         case _:
             return ms.Unrepresentable(method)
 

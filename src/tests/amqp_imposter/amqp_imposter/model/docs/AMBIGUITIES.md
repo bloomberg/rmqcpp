@@ -49,6 +49,14 @@ These interpretative judgements are listed here.
   - In particular, we could find a way to weight arbitraries, or at least arbitraries when they concrete (to weight a known redelivery to 0).
   - Every other delivery has an arbitrary redelivered flag, since it may have been delivered to another consumer.
 
+- "Specifies highest channel number that the server permits. Usable channel numbers are in the range 1..channel-max. Zero indicates no specified limit."
+  - We take "no specified limit" to mean effectively unlimited, as that is the common reading in practice.
+  - channel-max = 0 from the client is accepted IFF the server also offered 0.
+  - frame-max is treated the same way.
+
+- "If the client specifies a channel max that is higher than the value provided by the server, the server MUST close the connection without attempting a negotiated close. The server may report the error in some fashion to assist implementors."
+  - In practice `connection.close` (NOT_ALLOWED) is common, but we prefer unrepresentable here as the error is unspecified; frame-max is treated the same way.
+
 - "This method signals to the client that the connection is ready for use."
   - A pipelined `connection.close` is answered with `connection.open-ok` and then `connection.close-ok`.
   - Repeated `connection.start-ok`, `connection.tune-ok` or `connection.open`, or a `connection.close-ok` on an open connection, is unrepresentable, which in practice means the TCP socket drops; the spec does not seem to prescribe.

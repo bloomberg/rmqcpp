@@ -168,7 +168,9 @@ def start_ok_of(start: m.ConnectionStart) -> m.ConnectionStartOk:
     mechanisms = assert_concrete(start.mechanisms)
     locales = assert_concrete(start.locales)
     return m.ConnectionStartOk(
-        mechanism=d.ShortStr(mechanisms[0]), locale=d.ShortStr(locales[0])
+        client_properties=assert_concrete(start.server_properties),
+        mechanism=d.ShortStr(mechanisms[0]),
+        locale=d.ShortStr(locales[0]),
     )
 
 

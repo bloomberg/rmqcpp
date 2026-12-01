@@ -79,43 +79,39 @@ message ConnectionStart {
   uint32 version_minor = 2;
   repeated string mechanisms = 3;
   repeated string locales = 4;
-  bool publisher_confirms = 5;
-  bool basic_nack = 6;
-  bool consumer_cancel_notify = 7;
+  optional AmqpTable server_properties = 5;
 }
 message ConnectionStartSelector {
   optional uint32 version_major = 1;
   optional uint32 version_minor = 2;
   optional StringList mechanisms = 3;
   optional StringList locales = 4;
-  optional bool publisher_confirms = 5;
-  optional bool basic_nack = 6;
-  optional bool consumer_cancel_notify = 7;
+  optional AmqpTable server_properties = 5;
 }
 message ConnectionStartPattern {
   optional uint32 version_major = 1;
   optional uint32 version_minor = 2;
   optional StringList mechanisms = 3;
   optional StringList locales = 4;
-  optional bool publisher_confirms = 5;
-  optional bool basic_nack = 6;
-  optional bool consumer_cancel_notify = 7;
+  optional AmqpTable server_properties = 5;
 }
 
 message ConnectionStartOk {
   string mechanism = 1;
   string locale = 2;
   string response = 3;
+  optional AmqpTable client_properties = 4;
 }
 message ConnectionStartOkSelector {
   optional string mechanism = 1;
   optional string locale = 2;
-  reserved 3;
+  reserved 3, 4;
 }
 message ConnectionStartOkPattern {
   optional string mechanism = 1;
   optional string locale = 2;
   optional string response = 3;
+  optional AmqpTable client_properties = 4;
 }
 
 message ConnectionTune {
@@ -729,10 +725,12 @@ enum TranscriptEvent {
   TRANSCRIPT_EVENT_IDLE_TIMEOUT = 5;
   TRANSCRIPT_EVENT_PROTOCOL_HEADER = 6;
   TRANSCRIPT_EVENT_FRAME_MALFORMED = 7;
-  TRANSCRIPT_EVENT_FRAME_HEARTBEAT = 8;
+  TRANSCRIPT_EVENT_HEARTBEAT_INGRESS = 8;
   TRANSCRIPT_EVENT_METHOD_INGRESS = 9;
   TRANSCRIPT_EVENT_METHOD_EGRESS = 10;
   TRANSCRIPT_EVENT_METHOD_UNREPRESENTABLE = 11;
+  TRANSCRIPT_EVENT_HEARTBEAT_EGRESS = 12;
+  TRANSCRIPT_EVENT_HEARTBEAT_TIMEOUT = 13;
 }
 
 message TranscriptLine {

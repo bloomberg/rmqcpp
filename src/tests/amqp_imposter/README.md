@@ -53,7 +53,7 @@ def test_my_client(seed: int) -> None:
 The runs above each spawn their own imposter process, so they can be parallelised, for example using `pytest-xdist`.
 If running serially, calling `imposter.configure(config)` will disconnect the client and prepare a new session on the same imposter process.
 
-Optionally tune the behaviour of the imposter with weights and scripts.
+Optionally tune the behaviour of the imposter with `weights` and `script`:
 
 ```py
 from amqp_imposter.control.client import (
@@ -73,6 +73,12 @@ weights = (
 config = pb.SessionConfig(script=script, weights=weights, seed=seed)
 ```
 <!-- fmt:on -->
+
+Configure the handshake with `negotiation_options`.
+The following capabilities are offered by default:
+- `publisher_confirms`
+- `basic.nack`
+- `consumer_cancel_notify`
 
 ### Other languages
 
