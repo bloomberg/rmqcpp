@@ -141,6 +141,8 @@ Public Member Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 <p >Registers the tranformation function to be applied to all outgoing messages before being sent to the broker.</p>
+<dl class="section note"><dt>Note</dt><dd>The ConfirmationCallback receives the transformed message, not the message passed to <code>send</code>. See <a class="el" href="classBloombergLP_1_1rmqp_1_1Producer.html#a3ba11df167d55aa55a42247003ee44a3" title="Invoked on receipt of message confirmation.">rmqp::Producer::ConfirmationCallback</a>.</dd></dl>
+<p>The behavior is undefined if <code>transformer</code> is null. A transformer whose name does not pass <a class="el" href="structBloombergLP_1_1rmqp_1_1TransformHeader.html#ae4a6f2fd2f299b8cacf9b1b3f5cfe1f6">rmqp::TransformHeader::validateNames</a>, e.g. is already registered, is not added and an error is logged.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">transformer</td><td>The transformation function to be applied to all messages processed by this producer </td></tr>

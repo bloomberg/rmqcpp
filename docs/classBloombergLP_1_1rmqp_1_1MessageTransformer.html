@@ -95,12 +95,14 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:abdc6e12ed1d4df7150f6c005ea53f17c"><td class="memItemLeft" align="right" valign="top">virtual <a class="el" href="classBloombergLP_1_1rmqt_1_1Result.html">rmqt::Result</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html#abdc6e12ed1d4df7150f6c005ea53f17c">inverseTransform</a> (bsl::shared_ptr&lt; bsl::vector&lt; uint8_t &gt; &gt; &amp;data, <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">rmqt::Properties</a> &amp;props)=0</td></tr>
 <tr class="memdesc:abdc6e12ed1d4df7150f6c005ea53f17c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inverse transform the data and properties of a message.  <a href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html#abdc6e12ed1d4df7150f6c005ea53f17c">More...</a><br /></td></tr>
 <tr class="separator:abdc6e12ed1d4df7150f6c005ea53f17c"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ac7d0200ccb941c5bc843750fa9c14c9f"><td class="memItemLeft" align="right" valign="top"><a id="ac7d0200ccb941c5bc843750fa9c14c9f" name="ac7d0200ccb941c5bc843750fa9c14c9f"></a>
-virtual bsl::string&#160;</td><td class="memItemRight" valign="bottom"><b>name</b> () const =0</td></tr>
+<tr class="memitem:ac7d0200ccb941c5bc843750fa9c14c9f"><td class="memItemLeft" align="right" valign="top">virtual bsl::string&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html#ac7d0200ccb941c5bc843750fa9c14c9f">name</a> () const =0</td></tr>
+<tr class="memdesc:ac7d0200ccb941c5bc843750fa9c14c9f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Return the name of the transformation.  <a href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html#ac7d0200ccb941c5bc843750fa9c14c9f">More...</a><br /></td></tr>
 <tr class="separator:ac7d0200ccb941c5bc843750fa9c14c9f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p >Abstract class for message transformations. </p>
+<p >Thread safety: a transformer may be called from several threads at once. A producer calls <code>transform</code> on each thread which sends, a consumer calls <code>inverseTransform</code> on its thread pool, and one transformer may be shared by several producers and consumers. Implementations must therefore be safe to call concurrently, e.g. keep no per-message state in members, or guard it. <code>name</code> must always return the same value.</p>
+<p >A transformation may add its own headers, conventionally named <code>sdk.transform.&lt;name&gt;.&lt;header&gt;</code>. It must not add or remove the <code>k_ORDER</code> or marker headers, which the library manages. </p>
 </div><h2 class="groupheader">Member Function Documentation</h2>
 <a id="abdc6e12ed1d4df7150f6c005ea53f17c" name="abdc6e12ed1d4df7150f6c005ea53f17c"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#abdc6e12ed1d4df7150f6c005ea53f17c">&#9670;&nbsp;</a></span>inverseTransform()</h2>
@@ -140,6 +142,36 @@ virtual bsl::string&#160;</td><td class="memItemRight" valign="bottom"><b>name</
 <p >This method should reverse the effects of the <code>transform</code> method. It should return an empty Result on success, or an error message on failure. </p>
 
 <p>Implemented in <a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#aa7b953605afa64585031d62cac0492c4">BloombergLP::rmqa::CompressionTransformerImpl</a>.</p>
+
+</div>
+</div>
+<a id="ac7d0200ccb941c5bc843750fa9c14c9f" name="ac7d0200ccb941c5bc843750fa9c14c9f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac7d0200ccb941c5bc843750fa9c14c9f">&#9670;&nbsp;</a></span>name()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">virtual bsl::string BloombergLP::rmqp::MessageTransformer::name </td>
+          <td>(</td>
+          <td class="paramname"></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">pure virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Return the name of the transformation. </p>
+<p >The name is sent with each transformed message, so a consumer can find the transformer to undo it. It must pass <code><a class="el" href="structBloombergLP_1_1rmqp_1_1TransformHeader.html#ae4a6f2fd2f299b8cacf9b1b3f5cfe1f6">TransformHeader::validateNames</a></code>. </p>
+
+<p>Implemented in <a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#a9211c3eace41c94c26f58c52a89505ae">BloombergLP::rmqa::CompressionTransformerImpl</a>.</p>
 
 </div>
 </div>

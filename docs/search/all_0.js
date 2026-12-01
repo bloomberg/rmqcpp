@@ -1,7 +1,7 @@
 var searchData=
 [
-  ['ack_0',['ack',['../classBloombergLP_1_1rmqa_1_1MessageGuard.html#a8469aeed78a0b44f05008a44e843bf02',1,'BloombergLP::rmqa::MessageGuard::ack()'],['../classBloombergLP_1_1rmqp_1_1MessageGuard.html#ab990b4ed4691fce08a97031b736e5d30',1,'BloombergLP::rmqp::MessageGuard::ack()']]],
-  ['ack_1',['ACK',['../classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255a03da3a11f49287ebb0ed31336c67700b',1,'BloombergLP::rmqt::ConsumerAck']]],
+  ['ack_0',['ACK',['../classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255a03da3a11f49287ebb0ed31336c67700b',1,'BloombergLP::rmqt::ConsumerAck']]],
+  ['ack_1',['ack',['../classBloombergLP_1_1rmqa_1_1MessageGuard.html#a8469aeed78a0b44f05008a44e843bf02',1,'BloombergLP::rmqa::MessageGuard::ack()'],['../classBloombergLP_1_1rmqp_1_1MessageGuard.html#ab990b4ed4691fce08a97031b736e5d30',1,'BloombergLP::rmqp::MessageGuard::ack()']]],
   ['addexchange_2',['addExchange',['../classBloombergLP_1_1rmqa_1_1Topology.html#a78657c3b4bbef858caaf82fe790ec48a',1,'BloombergLP::rmqa::Topology::addExchange()'],['../classBloombergLP_1_1rmqp_1_1Topology.html#a1d459913b8947ab6ba1ec6592d2b414f',1,'BloombergLP::rmqp::Topology::addExchange()']]],
   ['addpassiveexchange_3',['addPassiveExchange',['../classBloombergLP_1_1rmqa_1_1Topology.html#a842c75c8aa0b3559ffc2f22266c8ec05',1,'BloombergLP::rmqa::Topology::addPassiveExchange()'],['../classBloombergLP_1_1rmqp_1_1Topology.html#a6a314334d2c403a2fb112a8dcf5a87a7',1,'BloombergLP::rmqp::Topology::addPassiveExchange(const bsl::string &amp;name)=0']]],
   ['addpassivequeue_4',['addPassiveQueue',['../classBloombergLP_1_1rmqp_1_1Topology.html#acaad689e71b4879f5e7d8212286f6d7b',1,'BloombergLP::rmqp::Topology::addPassiveQueue()'],['../classBloombergLP_1_1rmqa_1_1Topology.html#a57f6a0312a1235e96c0ac2c40803482f',1,'BloombergLP::rmqa::Topology::addPassiveQueue(const bsl::string &amp;name) BSLS_KEYWORD_OVERRIDE']]],

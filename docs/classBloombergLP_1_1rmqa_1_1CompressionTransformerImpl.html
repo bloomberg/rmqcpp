@@ -72,6 +72,8 @@ $(function() {
   <div class="headertitle"><div class="title">BloombergLP::rmqa::CompressionTransformerImpl Class Reference</div></div>
 </div><!--header-->
 <div class="contents">
+
+<p><code>#include &lt;<a class="el" href="rmqa__compressiontransformerimpl_8h_source.html">rmqa_compressiontransformerimpl.h</a>&gt;</code></p>
 <div class="dynheader">
 Inheritance diagram for BloombergLP::rmqa::CompressionTransformerImpl:</div>
 <div class="dyncontent">
@@ -93,6 +95,8 @@ Collaboration diagram for BloombergLP::rmqa::CompressionTransformerImpl:</div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
+<tr class="memitem:a95e95df524170dcc7e1db52aea00c452"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#a95e95df524170dcc7e1db52aea00c452">CompressionTransformerImpl</a> (bsl::size_t maxDecompressedSize)</td></tr>
+<tr class="separator:a95e95df524170dcc7e1db52aea00c452"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a316796893f75eea6d253cae9a53ca3a9"><td class="memItemLeft" align="right" valign="top"><a class="el" href="classBloombergLP_1_1rmqt_1_1Result.html">rmqt::Result</a>&lt; bool &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#a316796893f75eea6d253cae9a53ca3a9">transform</a> (bsl::shared_ptr&lt; bsl::vector&lt; uint8_t &gt; &gt; &amp;data, <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">rmqt::Properties</a> &amp;props) BSLS_KEYWORD_OVERRIDE</td></tr>
 <tr class="memdesc:a316796893f75eea6d253cae9a53ca3a9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Transform the data and properties of a message.  <a href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#a316796893f75eea6d253cae9a53ca3a9">More...</a><br /></td></tr>
 <tr class="separator:a316796893f75eea6d253cae9a53ca3a9"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -100,8 +104,39 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:aa7b953605afa64585031d62cac0492c4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inverse transform the data and properties of a message.  <a href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#aa7b953605afa64585031d62cac0492c4">More...</a><br /></td></tr>
 <tr class="separator:aa7b953605afa64585031d62cac0492c4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a9211c3eace41c94c26f58c52a89505ae"><td class="memItemLeft" align="right" valign="top">bsl::string&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#a9211c3eace41c94c26f58c52a89505ae">name</a> () const BSLS_KEYWORD_OVERRIDE</td></tr>
+<tr class="memdesc:a9211c3eace41c94c26f58c52a89505ae"><td class="mdescLeft">&#160;</td><td class="mdescRight">Return the name of the transformation.  <a href="classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#a9211c3eace41c94c26f58c52a89505ae">More...</a><br /></td></tr>
 <tr class="separator:a9211c3eace41c94c26f58c52a89505ae"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
+<a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
+<div class="textblock"><p >Compresses with zstd. Safe to use from multiple threads at once: each compression or decompression takes a context from a pool, which grows to the number of compressions or decompressions running at once. </p>
+</div><h2 class="groupheader">Constructor &amp; Destructor Documentation</h2>
+<a id="a95e95df524170dcc7e1db52aea00c452" name="a95e95df524170dcc7e1db52aea00c452"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a95e95df524170dcc7e1db52aea00c452">&#9670;&nbsp;</a></span>CompressionTransformerImpl()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">BloombergLP::rmqa::CompressionTransformerImpl::CompressionTransformerImpl </td>
+          <td>(</td>
+          <td class="paramtype">bsl::size_t&#160;</td>
+          <td class="paramname"><em>maxDecompressedSize</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">explicit</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p >Create a transformer which neither compresses nor decompresses messages larger than <code>maxDecompressedSize</code> bytes </p>
+
+</div>
+</div>
 <h2 class="groupheader">Member Function Documentation</h2>
 <a id="aa7b953605afa64585031d62cac0492c4" name="aa7b953605afa64585031d62cac0492c4"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa7b953605afa64585031d62cac0492c4">&#9670;&nbsp;</a></span>inverseTransform()</h2>
@@ -167,7 +202,10 @@ Public Member Functions</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Implements <a class="el" href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html">BloombergLP::rmqp::MessageTransformer</a>.</p>
+<p>Return the name of the transformation. </p>
+<p >The name is sent with each transformed message, so a consumer can find the transformer to undo it. It must pass <code>TransformHeader::validateNames</code>. </p>
+
+<p>Implements <a class="el" href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html#ac7d0200ccb941c5bc843750fa9c14c9f">BloombergLP::rmqp::MessageTransformer</a>.</p>
 
 </div>
 </div>

@@ -227,7 +227,7 @@ static const uint16_t&#160;</td><td class="memItemRight" valign="bottom"><b>s_de
 </div><div class="memdoc">
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">transform</td><td>A message transformer to be undone for each message received by the consumer. Multiple transformers will be called in the inverse order, i.e. the last transformer in added is applied first. </td></tr>
+    <tr><td class="paramname">transform</td><td>A message transformer to be undone for each message received by the consumer, in the reverse of the order the producer applied them. The behavior is undefined if it is null. Creating the consumer fails if its name does not pass <a class="el" href="structBloombergLP_1_1rmqp_1_1TransformHeader.html#ae4a6f2fd2f299b8cacf9b1b3f5cfe1f6">rmqp::TransformHeader::validateNames</a>, e.g. is repeated. </td></tr>
   </table>
   </dd>
 </dl>

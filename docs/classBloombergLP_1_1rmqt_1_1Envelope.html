@@ -80,9 +80,9 @@ $(function() {
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
-<tr class="memitem:a25723dcf627e9798dafb216f84d9822c"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#a25723dcf627e9798dafb216f84d9822c">Envelope</a> (uint64_t <a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#abccdaf65296078cc3c00336c7a0ec13c">deliveryTag</a>, size_t <a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#aadbfd09fdf31bcadce7e30f302a52984">channelLifetimeId</a>, const bsl::string &amp;<a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#a0f42932d5fa1ab6e9e215ddd844726e8">consumerTag</a>, const bsl::string &amp;<a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#ad07ff74e19e0970598ca7c1828953edb">exchange</a>, const bsl::string &amp;<a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#a3f2231cfd6de7f07fb7a94de945897e0">routingKey</a>, bool <a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#a921156da4f498a54f55238100720b13a">redelivered</a>)</td></tr>
-<tr class="memdesc:a25723dcf627e9798dafb216f84d9822c"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html" title="Provide a class that holds additional data about rmqt::Message.">Envelope</a> constructor. Only to be called by rmqcpp internals.  <a href="classBloombergLP_1_1rmqt_1_1Envelope.html#a25723dcf627e9798dafb216f84d9822c">More...</a><br /></td></tr>
-<tr class="separator:a25723dcf627e9798dafb216f84d9822c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab32de4a81c859ae69be2b326f54e4bb8"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#ab32de4a81c859ae69be2b326f54e4bb8">Envelope</a> (uint64_t <a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#abccdaf65296078cc3c00336c7a0ec13c">deliveryTag</a>, size_t <a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#aadbfd09fdf31bcadce7e30f302a52984">channelLifetimeId</a>, const bsl::string &amp;<a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#a0f42932d5fa1ab6e9e215ddd844726e8">consumerTag</a>, const bsl::string &amp;<a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#ad07ff74e19e0970598ca7c1828953edb">exchange</a>, const bsl::string &amp;<a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#a3f2231cfd6de7f07fb7a94de945897e0">routingKey</a>, bool <a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#a921156da4f498a54f55238100720b13a">redelivered</a>, TransformState::Value <a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#ab3b4685bfe5fced0fb14b91f6fa47310">transformState</a>=TransformState::NONE)</td></tr>
+<tr class="memdesc:ab32de4a81c859ae69be2b326f54e4bb8"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html" title="Provide a class that holds additional data about rmqt::Message.">Envelope</a> constructor. Only to be called by rmqcpp internals.  <a href="classBloombergLP_1_1rmqt_1_1Envelope.html#ab32de4a81c859ae69be2b326f54e4bb8">More...</a><br /></td></tr>
+<tr class="separator:ab32de4a81c859ae69be2b326f54e4bb8"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abccdaf65296078cc3c00336c7a0ec13c"><td class="memItemLeft" align="right" valign="top"><a id="abccdaf65296078cc3c00336c7a0ec13c" name="abccdaf65296078cc3c00336c7a0ec13c"></a>
 uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>deliveryTag</b> () const</td></tr>
 <tr class="memdesc:abccdaf65296078cc3c00336c7a0ec13c"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html" title="An AMQP content message.">Message</a> delivery tag. <br /></td></tr>
@@ -107,13 +107,16 @@ const bsl::string &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>ro
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>redelivered</b> () const</td></tr>
 <tr class="memdesc:a921156da4f498a54f55238100720b13a"><td class="mdescLeft">&#160;</td><td class="mdescRight">True if the message has been redelivered. <br /></td></tr>
 <tr class="separator:a921156da4f498a54f55238100720b13a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab3b4685bfe5fced0fb14b91f6fa47310"><td class="memItemLeft" align="right" valign="top">TransformState::Value&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Envelope.html#ab3b4685bfe5fced0fb14b91f6fa47310">transformState</a> () const</td></tr>
+<tr class="memdesc:ab3b4685bfe5fced0fb14b91f6fa47310"><td class="mdescLeft">&#160;</td><td class="mdescRight">Outcome of undoing the consumer's message transformations. On any <code>TransformState::ERROR_*</code> value the message is as received, and the application decides whether to ack, reject or nack it.  <a href="classBloombergLP_1_1rmqt_1_1Envelope.html#ab3b4685bfe5fced0fb14b91f6fa47310">More...</a><br /></td></tr>
+<tr class="separator:ab3b4685bfe5fced0fb14b91f6fa47310"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p >Provide a class that holds additional data about <a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html" title="An AMQP content message.">rmqt::Message</a>. </p>
-<p >Holds message delivery information (amqp basic deliver from broker): delivery tag, routingKey, redelivery flag. Additionally provides the id of the channel's lifetime (client) the message belongs to. </p>
+<p >Holds message delivery information (amqp basic deliver from broker): delivery tag, routingKey, redelivery flag. Additionally provides the id of the channel's lifetime (client) the message belongs to, and whether the consumer's message transformations were undone. </p>
 </div><h2 class="groupheader">Constructor &amp; Destructor Documentation</h2>
-<a id="a25723dcf627e9798dafb216f84d9822c" name="a25723dcf627e9798dafb216f84d9822c"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a25723dcf627e9798dafb216f84d9822c">&#9670;&nbsp;</a></span>Envelope()</h2>
+<a id="ab32de4a81c859ae69be2b326f54e4bb8" name="ab32de4a81c859ae69be2b326f54e4bb8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab32de4a81c859ae69be2b326f54e4bb8">&#9670;&nbsp;</a></span>Envelope()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -152,7 +155,13 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>redelivered</b> () co
           <td class="paramkey"></td>
           <td></td>
           <td class="paramtype">bool&#160;</td>
-          <td class="paramname"><em>redelivered</em>&#160;</td>
+          <td class="paramname"><em>redelivered</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">TransformState::Value&#160;</td>
+          <td class="paramname"><em>transformState</em> = <code>TransformState::NONE</code>&#160;</td>
         </tr>
         <tr>
           <td></td>
@@ -171,9 +180,39 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>redelivered</b> () co
     <tr><td class="paramname">exchange</td><td>AMQP exchange name </td></tr>
     <tr><td class="paramname">routingKey</td><td>AMQP routing key </td></tr>
     <tr><td class="paramname">redelivered</td><td>True if the message has been redelivered (<a href="https://www.rabbitmq.com/reliability.html#consumer-side">https://www.rabbitmq.com/reliability.html#consumer-side</a>) </td></tr>
+    <tr><td class="paramname">transformState</td><td>Outcome of undoing the message transformations </td></tr>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<h2 class="groupheader">Member Function Documentation</h2>
+<a id="ab3b4685bfe5fced0fb14b91f6fa47310" name="ab3b4685bfe5fced0fb14b91f6fa47310"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab3b4685bfe5fced0fb14b91f6fa47310">&#9670;&nbsp;</a></span>transformState()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">TransformState::Value BloombergLP::rmqt::Envelope::transformState </td>
+          <td>(</td>
+          <td class="paramname"></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Outcome of undoing the consumer's message transformations. On any <code>TransformState::ERROR_*</code> value the message is as received, and the application decides whether to ack, reject or nack it. </p>
+<dl class="section note"><dt>Note</dt><dd>Such a message fails the same way when redelivered. An unresolved guard rejects with requeue, so it is redelivered until the queue's delivery-limit, if one is set, unless resolved, e.g. with <code>reject(false)</code> to dead-letter or drop it. </dd></dl>
 
 </div>
 </div>

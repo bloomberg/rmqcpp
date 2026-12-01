@@ -69,6 +69,7 @@ $(function() {
   <div class="summary">
 <a href="#pub-methods">Public Member Functions</a> &#124;
 <a href="#pub-static-methods">Static Public Member Functions</a> &#124;
+<a href="#pub-static-attribs">Static Public Attributes</a> &#124;
 <a href="classBloombergLP_1_1rmqa_1_1CompressionTransformer-members.html">List of all members</a>  </div>
   <div class="headertitle"><div class="title">BloombergLP::rmqa::CompressionTransformer Class Reference</div></div>
 </div><!--header-->
@@ -93,15 +94,31 @@ Public Member Functions</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
-<tr class="memitem:abe88e4f895da50bdc22fa26712001817"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="classBloombergLP_1_1rmqt_1_1Result.html">rmqt::Result</a>&lt; <a class="el" href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html">rmqp::MessageTransformer</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#abe88e4f895da50bdc22fa26712001817">create</a> ()</td></tr>
-<tr class="separator:abe88e4f895da50bdc22fa26712001817"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab22c9b5f1aee963f1c6f06ce29b2b87c"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="classBloombergLP_1_1rmqt_1_1Result.html">rmqt::Result</a>&lt; <a class="el" href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html">rmqp::MessageTransformer</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#ab22c9b5f1aee963f1c6f06ce29b2b87c">create</a> (bsl::size_t maxDecompressedSize=<a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#a5f394f1750742ed8f8dac9f6cb21c9cb">k_DEFAULT_MAX_DECOMPRESSED_SIZE</a>)</td></tr>
+<tr class="separator:ab22c9b5f1aee963f1c6f06ce29b2b87c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-attribs" name="pub-static-attribs"></a>
+Static Public Attributes</h2></td></tr>
+<tr class="memitem:a5f394f1750742ed8f8dac9f6cb21c9cb"><td class="memItemLeft" align="right" valign="top">static const bsl::size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#a5f394f1750742ed8f8dac9f6cb21c9cb">k_DEFAULT_MAX_DECOMPRESSED_SIZE</a></td></tr>
+<tr class="memdesc:a5f394f1750742ed8f8dac9f6cb21c9cb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Default limit on the size of a decompressed message: 128MiB.  <a href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#a5f394f1750742ed8f8dac9f6cb21c9cb">More...</a><br /></td></tr>
+<tr class="separator:a5f394f1750742ed8f8dac9f6cb21c9cb"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:abffd6fc6b6760f8ae39c496f5932fa70"><td class="memItemLeft" align="right" valign="top"><a id="abffd6fc6b6760f8ae39c496f5932fa70" name="abffd6fc6b6760f8ae39c496f5932fa70"></a>
+static const bsl::size_t&#160;</td><td class="memItemRight" valign="bottom"><b>k_MIN_COMPRESSED_SIZE</b> = 8 * 1024</td></tr>
+<tr class="memdesc:abffd6fc6b6760f8ae39c496f5932fa70"><td class="mdescLeft">&#160;</td><td class="mdescRight">Messages smaller than this, 8KiB, are not compressed. <br /></td></tr>
+<tr class="separator:abffd6fc6b6760f8ae39c496f5932fa70"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p >A message transformer that compresses messages using zstd. </p>
-<p >CompressionTransformers are typically bound to Producers and Consumers, to process messages before sending and after receiving them. </p>
+<p >CompressionTransformers are typically bound to Producers and Consumers, to process messages before sending and after receiving them.</p>
+<p >Rolling out compression:</p><ul>
+<li>Register a <a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html" title="A message transformer that compresses messages using zstd.">CompressionTransformer</a> on every consumer of a queue before any producer to it compresses. A consumer with no transformers delivers compressed messages as received, still compressed. A consumer with other transformers delivers them as received, flagged with <code>rmqt::TransformState::ERROR_TRANSFORM_UNREGISTERED</code>.</li>
+<li>Give consumers a <code>maxDecompressedSize</code> at least as large as the producers', or they will refuse compressed messages above their limit.</li>
+<li>To stop compressing, remove the transformer from the producers first. Keep it on the consumers until every queue they read, including any dead letter queues, holds no compressed messages.</li>
+</ul>
+<p >Consumers using an older version of this library also undo compression, if they have a <a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html" title="A message transformer that compresses messages using zstd.">CompressionTransformer</a> registered. </p>
 </div><h2 class="groupheader">Member Function Documentation</h2>
-<a id="abe88e4f895da50bdc22fa26712001817" name="abe88e4f895da50bdc22fa26712001817"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#abe88e4f895da50bdc22fa26712001817">&#9670;&nbsp;</a></span>create()</h2>
+<a id="ab22c9b5f1aee963f1c6f06ce29b2b87c" name="ab22c9b5f1aee963f1c6f06ce29b2b87c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab22c9b5f1aee963f1c6f06ce29b2b87c">&#9670;&nbsp;</a></span>create()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -112,7 +129,8 @@ Static Public Member Functions</h2></td></tr>
         <tr>
           <td class="memname"><a class="el" href="classBloombergLP_1_1rmqt_1_1Result.html">rmqt::Result</a>&lt; <a class="el" href="classBloombergLP_1_1rmqp_1_1MessageTransformer.html">rmqp::MessageTransformer</a> &gt; BloombergLP::rmqa::CompressionTransformer::create </td>
           <td>(</td>
-          <td class="paramname"></td><td>)</td>
+          <td class="paramtype">bsl::size_t&#160;</td>
+          <td class="paramname"><em>maxDecompressedSize</em> = <code><a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#a5f394f1750742ed8f8dac9f6cb21c9cb">k_DEFAULT_MAX_DECOMPRESSED_SIZE</a></code></td><td>)</td>
           <td></td>
         </tr>
       </table>
@@ -122,7 +140,9 @@ Static Public Member Functions</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
-<p >Create an instance of a <a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html" title="A message transformer that compresses messages using zstd.">CompressionTransformer</a> that can be used by a single thread to manage message compression. The function may fail if insufficient memory is available to allocate a compression context. </p>
+<p >Create an instance of a <a class="el" href="classBloombergLP_1_1rmqa_1_1CompressionTransformer.html" title="A message transformer that compresses messages using zstd.">CompressionTransformer</a>. It may be used from multiple threads at once. Messages whose size header declares more than <code>maxDecompressedSize</code> bytes are not decompressed, so a malformed or malicious message can not make the consumer allocate more. Messages larger than <code>maxDecompressedSize</code> are not compressed either, so that a consumer with the same limit can read them.</p>
+<p >Each compression or decompression running at once uses its own zstd context, taken from a pool. The pool has no maximum size: it grows to the largest number of compressions or decompressions which have run at once, e.g. the number of threads sending through a producer plus the size of the consumers' thread pools, and keeps those contexts until the transformer is destroyed.</p>
+<p >Return an error if <code>maxDecompressedSize</code> is less than <code>k_MIN_COMPRESSED_SIZE</code>, as no message would be compressed. </p>
 
 </div>
 </div>
@@ -151,17 +171,17 @@ Static Public Member Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p >Decompresses the given <code>data</code> and <code>props</code> in-place, if they were compressed. If the data is not compressed, it will remain unchanged.</p>
+<p >Decompress the given <code>data</code> in-place and remove the compression headers from <code>props</code>. Only valid for data compressed by <code>transform</code>.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">data</td><td>The data to be compressed </td></tr>
+    <tr><td class="paramname">data</td><td>The data to be decompressed </td></tr>
     <tr><td class="paramname">props</td><td>The message properties</td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>true Returned if the data was successfully decompressed </dd>
+<dl class="section return"><dt>Returns</dt><dd>success Returned if the data was successfully decompressed </dd>
 <dd>
-false Returned if the decompression failed </dd></dl>
+error Returned if the compression headers are missing or invalid, the size exceeds the limit given to <code>create</code>, or decompression failed. In this case, the data and properties will remain unchanged </dd></dl>
 
 </div>
 </div>
@@ -208,7 +228,7 @@ false Returned if the decompression failed </dd></dl>
         </tr>
       </table>
 </div><div class="memdoc">
-<p >Transform the given <code>data</code> and <code>props</code> in-place into compressed form, if possible. The resulting data will never be larger than the original data, and the properties will be updated to indicate that the message has been compressed.</p>
+<p >Transform the given <code>data</code> and <code>props</code> in-place into compressed form, if possible. Data is only compressed if it is at least <code>k_MIN_COMPRESSED_SIZE</code>, at most the limit given to <code>create</code>, and compression makes it smaller. The properties are updated to indicate that the message has been compressed.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">data</td><td>The data to be compressed </td></tr>
@@ -218,9 +238,36 @@ false Returned if the decompression failed </dd></dl>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true Returned if the data was successfully compressed </dd>
 <dd>
-false Returned if the data is deemed to be not compressible. In this case, the data and properties will remain unchanged </dd>
+false Returned if the data is too small, exceeds the limit given to <code>create</code>, does not compress, or no compression context could be allocated. In this case, the data and properties will remain unchanged </dd>
 <dd>
 error Returned if the compression failed for any other reason. The data and properties will remain unchanged </dd></dl>
+
+</div>
+</div>
+<h2 class="groupheader">Member Data Documentation</h2>
+<a id="a5f394f1750742ed8f8dac9f6cb21c9cb" name="a5f394f1750742ed8f8dac9f6cb21c9cb"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5f394f1750742ed8f8dac9f6cb21c9cb">&#9670;&nbsp;</a></span>k_DEFAULT_MAX_DECOMPRESSED_SIZE</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">const bsl::size_t BloombergLP::rmqa::CompressionTransformer::k_DEFAULT_MAX_DECOMPRESSED_SIZE</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<b>Initial value:</b><div class="fragment"><div class="line">=</div>
+<div class="line">        128 * 1024 * 1024</div>
+</div><!-- fragment -->
+<p>Default limit on the size of a decompressed message: 128MiB. </p>
 
 </div>
 </div>

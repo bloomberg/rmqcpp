@@ -171,7 +171,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>addTransformer</b> (c
 <p>Invoked on receipt of message confirmation. </p>
 <p >The user-provided ConfirmationCallback is invoked once RabbitMQ broker provides a guarantee (publisher confirm) that the message is enqueued.</p>
 <p >A ConfirmationCallback implementation should perform any commit action, such as confirming to the sender of the message that the action will be completed. For example, an application which consumes from one queue and produces to another should send the acknowledgement to the first queue once the ConfirmationCallback is invoked from the publish.</p>
-<p >Callbacks are invoked on a thread pool thread without holding any internal locks. It is safe to call <code>send</code> or <code>trySend</code> from within a ConfirmationCallback. Multiple callbacks may execute concurrently on different thread pool threads. </p>
+<p >Callbacks are invoked on a thread pool thread without holding any internal locks. It is safe to call <code>send</code> or <code>trySend</code> from within a ConfirmationCallback. Multiple callbacks may execute concurrently on different thread pool threads.</p>
+<p >If transformers are registered (see <code>addTransformer</code>), the callback receives the message as published: its payload is transformed (e.g. compressed) and it carries the <code><a class="el" href="structBloombergLP_1_1rmqp_1_1TransformHeader.html" title="The message headers used to describe applied transformations.">rmqp::TransformHeader</a></code> headers. If <code>messageId</code> is not a GUID, its <code>guid()</code> also differs from the message passed to <code>send</code>, so correlate on <code>messageId</code>. </p>
 
 </div>
 </div>
@@ -201,6 +202,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>addTransformer</b> (c
 </div><div class="memdoc">
 
 <p>Adds a transformation function to be run on all messages. </p>
+<dl class="section note"><dt>Note</dt><dd>The ConfirmationCallback receives the transformed message, not the message passed to <code>send</code>.</dd></dl>
+<p>The behavior is undefined if <code>transformer</code> is null. A transformer whose name does not pass <a class="el" href="structBloombergLP_1_1rmqp_1_1TransformHeader.html#ae4a6f2fd2f299b8cacf9b1b3f5cfe1f6">rmqp::TransformHeader::validateNames</a>, e.g. is already registered, is not added and an error is logged.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">transformer</td><td>The transformation function </td></tr>

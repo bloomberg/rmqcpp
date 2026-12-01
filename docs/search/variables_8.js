@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['timestamp_0',['timestamp',['../structBloombergLP_1_1rmqt_1_1Properties.html#a0e263f862623a39c5c333549e6933112',1,'BloombergLP::rmqt::Properties']]],
-  ['type_1',['type',['../structBloombergLP_1_1rmqt_1_1Properties.html#ac4315f2d3180aa8fe1d90192b677a075',1,'BloombergLP::rmqt::Properties']]]
+  ['replyto_0',['replyTo',['../structBloombergLP_1_1rmqt_1_1Properties.html#a5ec3030196dd9b321057abd257b6ce96',1,'BloombergLP::rmqt::Properties']]]
 ];

@@ -1,19 +1,8 @@
 var searchData=
 [
-  ['make_0',['make',['../classBloombergLP_1_1rmqt_1_1Future.html#ab0160fa79863e3a0ca5f32db82e5bd27',1,'BloombergLP::rmqt::Future::make(const bsl::function&lt; void()&gt; &amp;cancelFunction)'],['../classBloombergLP_1_1rmqt_1_1Future.html#a442be02013a24209f50b61fcc3d3d401',1,'BloombergLP::rmqt::Future::make()']]],
-  ['maker_1',['Maker',['../classBloombergLP_1_1rmqt_1_1Future.html#a24a97890fc327084358b087a952c52a3',1,'BloombergLP::rmqt::Future']]],
-  ['message_2',['Message',['../classBloombergLP_1_1rmqt_1_1Message.html',1,'BloombergLP::rmqt']]],
-  ['message_3',['message',['../classBloombergLP_1_1rmqp_1_1MessageGuard.html#a231513be61a19ad9791e2a68d8fe79db',1,'BloombergLP::rmqp::MessageGuard::message()'],['../classBloombergLP_1_1rmqa_1_1MessageGuard.html#ad0a07acc53bc761ed0b54c9e0951a59d',1,'BloombergLP::rmqa::MessageGuard::message()']]],
-  ['message_4',['Message',['../classBloombergLP_1_1rmqt_1_1Message.html#a045bf11cdece3aef928f4855f5a8c4a6',1,'BloombergLP::rmqt::Message::Message(const bsl::shared_ptr&lt; const bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const rmqt::Properties &amp;properties)'],['../classBloombergLP_1_1rmqt_1_1Message.html#aabb1618aaa6bbf9ecb50d2ac3c1415f8',1,'BloombergLP::rmqt::Message::Message(const bsl::shared_ptr&lt; bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const rmqt::Properties &amp;properties)'],['../classBloombergLP_1_1rmqt_1_1Message.html#a2b90d0511425836fe198f89057bd4741',1,'BloombergLP::rmqt::Message::Message(const bsl::shared_ptr&lt; bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const bsl::string &amp;messageId=&quot;&quot;, const bsl::shared_ptr&lt; rmqt::FieldTable &gt; &amp;headers=bsl::shared_ptr&lt; rmqt::FieldTable &gt;())']]],
-  ['messageguard_5',['MessageGuard',['../classBloombergLP_1_1rmqa_1_1MessageGuard.html',1,'BloombergLP::rmqa::MessageGuard'],['../classBloombergLP_1_1rmqp_1_1MessageGuard.html',1,'BloombergLP::rmqp::MessageGuard'],['../classBloombergLP_1_1rmqa_1_1MessageGuard.html#abf83b9d447141abbfa6e7e61709014da',1,'BloombergLP::rmqa::MessageGuard::MessageGuard(const rmqt::Message &amp;message, const rmqt::Envelope &amp;envelope, const MessageGuardCallback &amp;ackCallback, rmqp::Consumer *consumer)'],['../classBloombergLP_1_1rmqa_1_1MessageGuard.html#a44d388bccf51350f57af56f149487193',1,'BloombergLP::rmqa::MessageGuard::MessageGuard(const MessageGuard &amp;obj)']]],
-  ['messageid_6',['messageId',['../structBloombergLP_1_1rmqt_1_1Properties.html#a178700e395a21042b46dde008104f041',1,'BloombergLP::rmqt::Properties::messageId()'],['../classBloombergLP_1_1rmqt_1_1Message.html#a078d3dec2b0eb4409fa51d6eb36506dd',1,'BloombergLP::rmqt::Message::messageId()']]],
-  ['messagetransformer_7',['MessageTransformer',['../classBloombergLP_1_1rmqp_1_1MessageTransformer.html',1,'BloombergLP::rmqp']]],
-  ['metricpublisher_8',['MetricPublisher',['../classBloombergLP_1_1rmqp_1_1MetricPublisher.html',1,'BloombergLP::rmqp']]],
-  ['mockconnection_9',['MockConnection',['../classBloombergLP_1_1rmqtestmocks_1_1MockConnection.html',1,'BloombergLP::rmqtestmocks']]],
-  ['mockconsumer_10',['MockConsumer',['../classBloombergLP_1_1rmqtestmocks_1_1MockConsumer.html',1,'BloombergLP::rmqtestmocks']]],
-  ['mockmessageguard_11',['MockMessageGuard',['../classBloombergLP_1_1rmqtestmocks_1_1MockMessageGuard.html',1,'BloombergLP::rmqtestmocks']]],
-  ['mockproducer_12',['MockProducer',['../classBloombergLP_1_1rmqtestmocks_1_1MockProducer.html',1,'BloombergLP::rmqtestmocks']]],
-  ['mockrabbitcontext_13',['MockRabbitContext',['../classBloombergLP_1_1rmqtestmocks_1_1MockRabbitContext.html',1,'BloombergLP::rmqtestmocks']]],
-  ['mockvhost_14',['MockVHost',['../classBloombergLP_1_1rmqtestmocks_1_1MockVHost.html',1,'BloombergLP::rmqtestmocks']]],
-  ['mutualsecurityparameters_15',['MutualSecurityParameters',['../classBloombergLP_1_1rmqt_1_1MutualSecurityParameters.html',1,'BloombergLP::rmqt']]]
+  ['k_5fdefault_5fmax_5fdecompressed_5fsize_0',['k_DEFAULT_MAX_DECOMPRESSED_SIZE',['../classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#a5f394f1750742ed8f8dac9f6cb21c9cb',1,'BloombergLP::rmqa::CompressionTransformer']]],
+  ['k_5fmarker_5fprefix_1',['k_MARKER_PREFIX',['../structBloombergLP_1_1rmqp_1_1TransformHeader.html#a82a6350aa4fb2f5757685e5cc1faf0ee',1,'BloombergLP::rmqp::TransformHeader']]],
+  ['k_5fmin_5fcompressed_5fsize_2',['k_MIN_COMPRESSED_SIZE',['../classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#abffd6fc6b6760f8ae39c496f5932fa70',1,'BloombergLP::rmqa::CompressionTransformer']]],
+  ['k_5forder_3',['k_ORDER',['../structBloombergLP_1_1rmqp_1_1TransformHeader.html#a3e03582894cb6e37c3b20f51941b27b1',1,'BloombergLP::rmqp::TransformHeader']]],
+  ['k_5fseparator_4',['k_SEPARATOR',['../structBloombergLP_1_1rmqp_1_1TransformHeader.html#a4975276edd2fc0796f0af3f8fd7b6d62',1,'BloombergLP::rmqp::TransformHeader']]]
 ];

@@ -1,8 +1,8 @@
 var searchData=
 [
-  ['onconnectfailed_0',['onConnectFailed',['../classBloombergLP_1_1rmqt_1_1Endpoint.html#a89584a50067b09bfca258a12fdc24ba4',1,'BloombergLP::rmqt::Endpoint']]],
-  ['onconnectsuccess_1',['onConnectSuccess',['../classBloombergLP_1_1rmqt_1_1Endpoint.html#a44908a020fb7667b26236b2f8fa7236b',1,'BloombergLP::rmqt::Endpoint']]],
-  ['operator_20booltype_2',['operator BoolType',['../classBloombergLP_1_1rmqt_1_1Result.html#a8fad20715cd6ed05d30f8f434afce832',1,'BloombergLP::rmqt::Result']]],
-  ['operator_3c_3c_3',['operator&lt;&lt;',['../classBloombergLP_1_1rmqa_1_1MessageGuard.html#a9dd8164c7e1ec4a6d9a37a62caf5a980',1,'BloombergLP::rmqa::MessageGuard']]],
-  ['operator_3d_4',['operator=',['../classBloombergLP_1_1rmqt_1_1Future.html#a0c3b0d1a330bc45e1271625e0962bfb9',1,'BloombergLP::rmqt::Future']]]
+  ['nack_0',['nack',['../classBloombergLP_1_1rmqa_1_1MessageGuard.html#a3406f30957f7c165e62415cb0207452e',1,'BloombergLP::rmqa::MessageGuard::nack()'],['../classBloombergLP_1_1rmqp_1_1MessageGuard.html#ad511fe075c74eece8332f9c5ab0e8682',1,'BloombergLP::rmqp::MessageGuard::nack()']]],
+  ['nack_5frequeue_5ffalse_1',['NACK_REQUEUE_FALSE',['../classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255ad9d6e2ca593add37a8d8c45484bd0626',1,'BloombergLP::rmqt::ConsumerAck']]],
+  ['nack_5frequeue_5ftrue_2',['NACK_REQUEUE_TRUE',['../classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255adcd315f768648e93f19770342770a736',1,'BloombergLP::rmqt::ConsumerAck']]],
+  ['name_3',['name',['../classBloombergLP_1_1rmqa_1_1CompressionTransformer.html#a21f47b5e5017163db75569d370288bb4',1,'BloombergLP::rmqa::CompressionTransformer::name()'],['../classBloombergLP_1_1rmqa_1_1CompressionTransformerImpl.html#a9211c3eace41c94c26f58c52a89505ae',1,'BloombergLP::rmqa::CompressionTransformerImpl::name()'],['../classBloombergLP_1_1rmqp_1_1MessageTransformer.html#ac7d0200ccb941c5bc843750fa9c14c9f',1,'BloombergLP::rmqp::MessageTransformer::name()'],['../classBloombergLP_1_1rmqt_1_1Queue.html#a4f2a355e6401244da840c5d73f0b3b3a',1,'BloombergLP::rmqt::Queue::name()']]],
+  ['noopmetricpublisher_4',['NoOpMetricPublisher',['../classBloombergLP_1_1rmqa_1_1NoOpMetricPublisher.html',1,'BloombergLP::rmqa']]]
 ];
