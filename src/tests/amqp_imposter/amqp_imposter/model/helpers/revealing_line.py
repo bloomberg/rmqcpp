@@ -46,6 +46,22 @@ class RevealingLine[T]:
     def push(self, revealed: Revealed[T]) -> RevealingLine[T]:
         return RevealingLine((*self.line, revealed))
 
+    def push_coalescent(
+        self, item: T, coalesces_with: Callable[[T, T], bool]
+    ) -> RevealingLine[T]:
+        # drop the most recent item indicated by `coalesces_with`
+        # only if they're only visible when the new item is also visible
+        # basically -- does the new item make an existing one redundant?
+        for i in reversed(range(len(self.line))):
+            match self.line[i]:
+                case Opaque():
+                    break
+                case Transparent(existing) if coalesces_with(existing, item):
+                    before, after = self.line[:i], self.line[i + 1 :]
+                    return RevealingLine((*before, *after, Transparent(item)))
+
+        return self.push(Transparent(item))
+
     def split(self, n: int | None = None) -> tuple[RevealingLine[T], RevealingLine[T]]:
         if n is not None:
             before = self.line[:n]
@@ -59,21 +75,16 @@ class RevealingLine[T]:
     def split_while(
         self, predicate: Callable[[Revealed[T]], bool]
     ) -> tuple[RevealingLine[T], RevealingLine[T]]:
-        before: list[Revealed[T]] = []
-        after: list[Revealed[T]] = []
+        n = next(
+            (i for i, revealed in enumerate(self.line) if not predicate(revealed)),
+            len(self.line),
+        )
+        return self.split(n)
 
-        splitting = True
-        for item in self.line:
-            if splitting and predicate(item):
-                before.append(item)
-            else:
-                splitting = False
-                after.append(item)
-
-        return RevealingLine(tuple(before)), RevealingLine(tuple(after))
-
-    def last(self) -> Revealed[T] | None:
-        return self.line[-1] if self.line else None
+    def filter(self, predicate: Callable[[Revealed[T]], bool]) -> RevealingLine[T]:
+        return RevealingLine(
+            tuple(revealed for revealed in self.line if predicate(revealed))
+        )
 
     def items(self) -> tuple[T, ...]:
         return tuple(revealed.item for revealed in self.line)

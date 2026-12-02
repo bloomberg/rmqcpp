@@ -22,6 +22,7 @@ from google.protobuf import text_format
 from google.protobuf.message import Message
 
 from ..v1 import imposter_pb2 as pb
+from .configuration_util import ConcreteMethod, PatternMethod
 
 
 class Transcript(tuple[pb.TranscriptLine, ...]):
@@ -48,7 +49,7 @@ def format_direction_arrow(event: pb.TranscriptEvent.ValueType) -> str:
     # all ingress
     if event in (
         pb.TRANSCRIPT_EVENT_PROTOCOL_HEADER,
-        pb.TRANSCRIPT_EVENT_FRAME_HEARTBEAT,
+        pb.TRANSCRIPT_EVENT_HEARTBEAT_INGRESS,
         pb.TRANSCRIPT_EVENT_FRAME_MALFORMED,
         pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
         pb.TRANSCRIPT_EVENT_METHOD_UNREPRESENTABLE,
@@ -56,7 +57,10 @@ def format_direction_arrow(event: pb.TranscriptEvent.ValueType) -> str:
         return INGRESS_ARROW
 
     # all egress
-    if event in (pb.TRANSCRIPT_EVENT_METHOD_EGRESS,):
+    if event in (
+        pb.TRANSCRIPT_EVENT_HEARTBEAT_EGRESS,
+        pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
+    ):
         return EGRESS_ARROW
 
     return NO_ARROW
@@ -85,6 +89,18 @@ def format_proto_message(message: Message) -> str:
     )
 
 
+def format_method(method: ConcreteMethod | PatternMethod) -> str:
+    (kind,) = (
+        field.name
+        for container in (pb.Method, pb.Pattern)
+        for oneof in container.DESCRIPTOR.oneofs
+        for field in oneof.fields
+        if field.message_type == method.DESCRIPTOR
+    )
+
+    return f"{kind} {format_proto_message(method)}".rstrip()
+
+
 def format_line_name(line: pb.TranscriptLine) -> str:
     return line.method.WhichOneof("kind") or format_event_name(line.event)
 
@@ -99,10 +115,12 @@ W_LINE_NAME = max(W_EVENT_NAME, W_METHOD_KIND)
 W_METHOD_FIELDS = 100
 
 
-def transcript_line_method(line: pb.TranscriptLine) -> Message | None:
-    if (kind := line.method.WhichOneof("kind")) is not None:
-        return cast(Message, getattr(line.method, kind))
-    return None
+def transcript_line_method(line: pb.TranscriptLine) -> ConcreteMethod | None:
+    match line.method.WhichOneof("kind"):
+        case None:
+            return None
+        case kind:
+            return cast(ConcreteMethod, getattr(line.method, kind))
 
 
 def format_transcript_line(line: pb.TranscriptLine) -> str:

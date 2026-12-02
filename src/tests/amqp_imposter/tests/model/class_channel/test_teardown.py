@@ -37,6 +37,7 @@ from ..helpers import (
     consuming,
     deliver,
     enable_channel_error,
+    error_replies_to,
     lookup_sendables,
     message_content,
     publish,
@@ -78,6 +79,16 @@ def test_channel_close_destroys_confirms() -> None:
 
     assert not subsets_any_sendable(server, m.BasicAck)
     assert not subsets_any_sendable(server, m.BasicNack)
+
+
+def test_client_close_keeps_confirms() -> None:
+    server = confirming()
+
+    publish(server, mandatory=True)
+    receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
+
+    assert subsets_any_sendable(server, m.BasicAck)
+    assert subsets_any_sendable(server, m.BasicReturn)
 
 
 def test_close_preempts_confirms() -> None:
@@ -150,6 +161,18 @@ def test_channel_close_bags_close_ok() -> None:
     assert not subsets_any_sendable(server, m.ChannelClose)
 
 
+def test_channel_close_during_forced_error_bags_close_ok() -> None:
+    # even if our error is forced, we still owe close-ok
+    server = channelled()
+
+    enable_channel_error(server)
+    receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
+    send_channel_error(server)
+    send_unwrap(server, m.ChannelCloseOk)
+    receive_unwrap(server, m.ChannelCloseOk())
+    reopen_channel(server)
+
+
 def test_both_sides_close_channel_can_accept_close_ok() -> None:
     server = closing_channel_from_client_and_server()
     send_unwrap(server, m.ChannelCloseOk)
@@ -173,13 +196,34 @@ def test_both_sides_close_channel_closes_owe_close_ok() -> None:
 def test_client_close_owes_close_ok(make_server: MakeServer) -> None:
     server = make_server()
     receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
+    closing = server.sendables()
     receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
 
-    assert not subsets_any_sendable(server, m.ChannelClose)
+    assert server.sendables() == closing
     assert isinstance(server.receive(m.ChannelCloseOk()), Unrepresentable)
 
+
+def test_client_close_answers_owed_replies() -> None:
+    server = consuming(prefetch_count=2)
+
+    delivered = deliver(server, 1)
+    receive_unwrap(server, m.QueueDeclare(queue=QUEUE))
+    receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
+
+    assert error_replies_to(server, m.QueueDeclare)
+    assert not subsets_any_sendable(server, m.ChannelCloseOk)
+
+    late = deliver(server, 2)
+    send_unwrap(server, m.QueueDeclareOk)
     send_unwrap(server, m.ChannelCloseOk)
     reopen_channel(server)
+    consume(server)
+
+    redeliveries = lookup_sendables(server, m.BasicDeliver, redelivered=True)
+
+    assert {message_content(d) for d in redeliveries} == {
+        message_content(d) for d in (delivered, late)
+    }
 
 
 @pytest.mark.parametrize(

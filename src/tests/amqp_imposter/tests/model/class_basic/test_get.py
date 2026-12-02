@@ -24,10 +24,11 @@ from amqp_imposter.model import methods as m
 from ..helpers import (
     DO_CHANNEL_CLOSE,
     DO_CONNECTION_CLOSE,
+    GRACEFUL_CHANNEL_CLOSE,
     DoTeardown,
     channel_errors,
     channelled,
-    close_channel_from_client,
+    connection_errors,
     consume,
     consuming,
     deliver,
@@ -71,6 +72,18 @@ def test_get_error_options() -> None:
         mf.ReplyCode.NOT_FOUND,
         mf.ReplyCode.ACCESS_REFUSED,
         mf.ReplyCode.RESOURCE_LOCKED,
+    )
+
+
+@pytest.mark.xfail(strict=True, reason="last declared queue is not tracked yet")
+def test_get_blank_queue_without_declare() -> None:
+    server = channelled()
+
+    receive_unwrap(server, m.BasicGet(queue=d.ShortStr("")))
+
+    assert not subsets_any_sendable(server, m.BasicGetEmpty)
+    assert error_replies_to(server, m.BasicGet) == connection_errors(
+        mf.ReplyCode.SYNTAX_ERROR
     )
 
 
@@ -312,14 +325,21 @@ def test_pending_get_precedes_channel_error() -> None:
     assert error_replies_to(server, m.BasicAck)
 
 
-def test_channel_close_discards_pending_get() -> None:
+def test_pending_get_owed_before_channel_close() -> None:
     server = polling()
 
-    close_channel_from_client(server)
-    reopen_channel(server)
+    receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
+    # because get is synchronous:
+    assert not subsets_any_sendable(server, m.ChannelCloseOk)
 
-    assert not subsets_any_sendable(server, m.BasicGetOk)
-    assert not subsets_any_sendable(server, m.BasicGetEmpty)
+    send_get_ok(server, body=b"blabla")
+    send_unwrap(server, m.ChannelCloseOk)
+    reopen_channel(server)
+    consume(server)
+
+    assert lookup_unique_sendable(server, m.BasicDeliver, redelivered=True).body == (
+        b"blabla"
+    )
 
 
 @pytest.mark.parametrize("close", DO_CHANNEL_CLOSE, ids=lambda c: c.__name__)

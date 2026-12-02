@@ -19,4 +19,3 @@ We make some simplifications while also adhering to the spec:
 - Every method in send/receive is assumed to belong this channel.
 - Topology is volatile: declaring and binding never affect routability, and message counts are arbitrary.
 - Messages are produced arbitrarily. Exchange, routing key, properties and body are generated (but of course requeues and returns do match the originals).
-- The server is constructed with the exact capabilities and limits it'll accept in the handshake.

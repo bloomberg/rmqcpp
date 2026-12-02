@@ -13,19 +13,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
+
 from . import error_replies as er
 from . import method_fields as mf
 from . import methods as m
 from . import model_state as ms
 from .constants import (
     DELIVERY_MODES,
+    FRAME_MIN_FLOOR,
     PRIORITY_MAX,
     PRIORITY_MIN,
     PROTOCOL_MAJOR,
     PROTOCOL_MINOR,
 )
-from .domains import NonEmptyShortStr, ShortStr
+from .domains import Long, NonEmptyShortStr, ShortStr
 from .method_fields import assert_concrete
+from .negotiation_options import (
+    Tunables,
+    client_capabilities_of,
+    intersect_capabilities,
+    server_properties_of,
+)
 
 
 def apply(state: ms.ModelState, method: m.Method) -> ms.TransitionOutcome:
@@ -45,6 +54,8 @@ def apply(state: ms.ModelState, method: m.Method) -> ms.TransitionOutcome:
 
 
 def apply_protocol_header(state: ms.ModelState) -> ms.TransitionOutcome:
+    options = state.negotiation_options
+
     match state.connection_state:
         case ms.ClosedConnectionState():
             state = ms.to_greeted_connection_state(state, state.connection_state)
@@ -53,16 +64,18 @@ def apply_protocol_header(state: ms.ModelState) -> ms.TransitionOutcome:
                 m.ConnectionStart(
                     version_major=PROTOCOL_MAJOR,
                     version_minor=PROTOCOL_MINOR,
+                    server_properties=server_properties_of(options.capabilities),
                     mechanisms=state.negotiation_options.mechanisms,
                     locales=state.negotiation_options.locales,
-                    publisher_confirms=state.negotiation_options.publisher_confirms,
-                    basic_nack=state.negotiation_options.basic_nack,
-                    consumer_cancel_notify=state.negotiation_options.consumer_cancel_notify,
                 ),
             )
             return state
         case _:
             return ms.Unrepresentable()
+
+
+def apply_hard_disconnect(state: ms.ModelState) -> ms.ModelState:
+    return ms.to_closed_connection_state(state, state.connection_state)
 
 
 def owe_error(
@@ -75,12 +88,17 @@ def owe_error(
 
 def method_queue_declare_ok(method: m.QueueDeclare) -> m.QueueDeclareOk:
     queue = assert_concrete(method.queue)
+    passive = assert_concrete(method.passive)
 
-    if queue == "":
-        # anonymous queue; owe a reply with arbitrary queue name
-        return m.QueueDeclareOk()
-    else:
-        return m.QueueDeclareOk(queue=NonEmptyShortStr(queue))
+    match queue, passive:
+        case "", False:
+            # anonymous queue; owe a reply with arbitrary queue name
+            # always fresh so we can fix counts to zero
+            return m.QueueDeclareOk(message_count=Long(0), consumer_count=Long(0))
+        case "", True:
+            return m.QueueDeclareOk()
+        case _:
+            return m.QueueDeclareOk(queue=NonEmptyShortStr(queue))
 
 
 def method_basic_consume_ok(consumer_tag: ShortStr) -> m.BasicConsumeOk:
@@ -89,6 +107,18 @@ def method_basic_consume_ok(consumer_tag: ShortStr) -> m.BasicConsumeOk:
         return m.BasicConsumeOk()
     else:
         return m.BasicConsumeOk(consumer_tag=NonEmptyShortStr(consumer_tag))
+
+
+def is_ok_tune_ok(server_tunables: Tunables, tune_ok: m.ConnectionTuneOk) -> bool:
+    client_channel_max = assert_concrete(tune_ok.channel_max) or math.inf
+    client_frame_max = assert_concrete(tune_ok.frame_max) or math.inf
+
+    server_channel_max = server_tunables.channel_max or math.inf
+    server_frame_max = server_tunables.frame_max or math.inf
+
+    return client_channel_max <= server_channel_max and (
+        FRAME_MIN_FLOOR <= client_frame_max <= server_frame_max
+    )
 
 
 def apply_greeted(
@@ -101,13 +131,20 @@ def apply_greeted(
             assert_concrete(method.mechanism) in options.mechanisms
             and assert_concrete(method.locale) in options.locales
         ):
-            state = ms.to_started_connection_state(state, connection_state)
+            state = ms.to_started_connection_state(
+                state,
+                connection_state,
+                intersect_capabilities(
+                    options.capabilities,
+                    client_capabilities_of(assert_concrete(method.client_properties)),
+                ),
+            )
             state = ms.owe_reply(
                 state,
                 m.ConnectionTune(
-                    channel_max=options.channel_max,
-                    frame_max=options.frame_max,
-                    heartbeat=options.heartbeat,
+                    channel_max=options.tunables.channel_max,
+                    frame_max=options.tunables.frame_max,
+                    heartbeat=options.tunables.heartbeat,
                 ),
             )
             return state
@@ -123,12 +160,13 @@ def apply_started(
     options = state.negotiation_options
 
     match method:
-        case m.ConnectionTuneOk() if (
-            method.channel_max,
-            method.frame_max,
-            method.heartbeat,
-        ) == (options.channel_max, options.frame_max, options.heartbeat):
-            state = ms.to_tuned_connection_state(state, connection_state)
+        case m.ConnectionTuneOk() if is_ok_tune_ok(options.tunables, method):
+            tunables = Tunables(
+                channel_max=assert_concrete(method.channel_max),
+                frame_max=assert_concrete(method.frame_max),
+                heartbeat=assert_concrete(method.heartbeat),
+            )
+            state = ms.to_tuned_connection_state(state, connection_state, tunables)
             return state
         case _:
             return ms.Unrepresentable(method)
@@ -141,7 +179,7 @@ def apply_tuned(
 ) -> ms.TransitionOutcome:
     match method:
         case m.ConnectionOpen():
-            # not an open connection just yet; cannot be pipelined with e.g. Channel.Open
+            state = ms.to_open_connection_state(state, connection_state)
             state = ms.owe_reply(state, m.ConnectionOpenOk(), method)
             return state
         case _:
@@ -153,19 +191,19 @@ def apply_closing(
     connection_state: ms.ClosingConnectionState,
     method: m.Method,
 ) -> ms.TransitionOutcome:
+    owing_close_ok = ms.has_pending_reply_to(state, m.ConnectionClose)
+
     match method, connection_state.close_handshake:
-        case m.ConnectionClose(), ms.OwedCloseOk():
-            return ms.to_connection_close_handshake_state(
-                state, connection_state, ms.OwedAndOwingCloseOk()
-            )
-        case m.ConnectionClose(), (ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()):
+        case m.ConnectionClose(), _ if owing_close_ok:
             return state
-        case m.ConnectionCloseOk(), ms.OwedCloseOk():
-            return ms.to_closed_connection_state(state, connection_state)
-        case m.ConnectionCloseOk(), ms.OwedAndOwingCloseOk():
+        case m.ConnectionClose(), _:
+            return ms.owe_reply(state, m.ConnectionCloseOk(), method)
+        case m.ConnectionCloseOk(), ms.OwedCloseOk() if owing_close_ok:
             return ms.to_connection_close_handshake_state(
                 state, connection_state, ms.OwingCloseOk()
             )
+        case m.ConnectionCloseOk(), ms.OwedCloseOk():
+            return ms.to_closed_connection_state(state, connection_state)
         case m.ConnectionCloseOk(), ms.OwingCloseOk():
             return ms.Unrepresentable(method)
         case _:
@@ -176,6 +214,10 @@ def apply_open(
     state: ms.ModelState, connection_state: ms.OpenConnectionState, method: m.Method
 ) -> ms.TransitionOutcome:
     match method:
+        case m.ConnectionCloseOk():
+            return ms.Unrepresentable(method)
+        case _ if ms.has_pending_reply_to(state, m.ConnectionClose):
+            return state
         case (
             m.ConnectionStart()
             | m.ConnectionStartOk()
@@ -183,13 +225,10 @@ def apply_open(
             | m.ConnectionTuneOk()
             | m.ConnectionOpen()
             | m.ConnectionOpenOk()
-            | m.ConnectionCloseOk()
         ):
             return ms.Unrepresentable(method)
         case m.ConnectionClose():
-            return ms.to_closing_connection_state(
-                state, connection_state, ms.OwingCloseOk()
-            )
+            return ms.owe_reply(state, m.ConnectionCloseOk(), method)
         case _:
             return apply_channel(state, connection_state, method)
 
@@ -217,8 +256,6 @@ def apply_closed_channel(
             state = ms.to_open_channel_state(state, connection_state, channel_state)
             state = ms.owe_reply(state, m.ChannelOpenOk(), method)
             return state
-        case m.ChannelCloseOk():
-            return ms.Unrepresentable(method)
         case _:
             state = owe_error(state, mf.ReplyCode.CHANNEL_ERROR, method)
             return state
@@ -230,19 +267,19 @@ def apply_closing_channel(
     channel_state: ms.ClosingChannelState,
     method: m.Method,
 ) -> ms.TransitionOutcome:
+    owing_close_ok = ms.has_pending_reply_to(state, m.ChannelClose)
+
     match method, channel_state.close_handshake:
-        case m.ChannelClose(), ms.OwedCloseOk():
-            return ms.to_channel_close_handshake_state(
-                state, connection_state, channel_state, ms.OwedAndOwingCloseOk()
-            )
-        case m.ChannelClose(), (ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()):
+        case m.ChannelClose(), _ if owing_close_ok:
             return state
-        case m.ChannelCloseOk(), ms.OwedCloseOk():
-            return ms.to_closed_channel_state(state, connection_state, channel_state)
-        case m.ChannelCloseOk(), ms.OwedAndOwingCloseOk():
+        case m.ChannelClose(), _:
+            return ms.owe_reply(state, m.ChannelCloseOk(), method)
+        case m.ChannelCloseOk(), ms.OwedCloseOk() if owing_close_ok:
             return ms.to_channel_close_handshake_state(
                 state, connection_state, channel_state, ms.OwingCloseOk()
             )
+        case m.ChannelCloseOk(), ms.OwedCloseOk():
+            return ms.to_closed_channel_state(state, connection_state, channel_state)
         case m.ChannelCloseOk(), ms.OwingCloseOk():
             return ms.Unrepresentable(method)
         case _:
@@ -255,22 +292,17 @@ def apply_open_channel(
     channel_state: ms.OpenChannelState,
     method: m.Method,
 ) -> ms.TransitionOutcome:
-    if isinstance(method, m.ChannelCloseOk):
-        return ms.Unrepresentable(method)
-
-    if ms.has_terminal_error(state):
-        return state
-
     match method:
-        case m.ChannelOpen():
-            state = owe_error(state, mf.ReplyCode.CHANNEL_ERROR, method)
+        case m.ChannelCloseOk():
+            return ms.Unrepresentable(method)
+        case _ if ms.has_pending_reply_to(state, m.ChannelClose):
             return state
         case m.ChannelClose():
-            return ms.to_closing_channel_state(
-                state, connection_state, channel_state, ms.OwingCloseOk()
-            )
-        case m.ConfirmSelect():
-            return apply_confirm_select(state, connection_state, channel_state, method)
+            return ms.owe_reply(state, m.ChannelCloseOk(), method)
+        case _ if ms.has_terminal_error(state):
+            return state
+        case m.ChannelOpen():
+            return owe_error(state, mf.ReplyCode.CHANNEL_ERROR, method)
         case m.ExchangeDeclare():
             return apply_unless_no_wait(state, method, m.ExchangeDeclareOk())
         case m.ExchangeBind():
@@ -291,10 +323,14 @@ def apply_open_channel(
             return apply_basic_publish(state, connection_state, channel_state, method)
         case m.BasicAck():
             return apply_ack(state, connection_state, channel_state, method)
-        case m.BasicNack():
-            return apply_nack(state, connection_state, channel_state, method)
         case m.BasicReject():
             return apply_reject(state, connection_state, channel_state, method)
+        case m.BasicNack() if state.negotiation_options.capabilities.basic_nack:
+            return apply_nack(state, connection_state, channel_state, method)
+        case m.ConfirmSelect() if (
+            state.negotiation_options.capabilities.publisher_confirms
+        ):
+            return apply_confirm_select(state, connection_state, channel_state, method)
         case _:
             return ms.Unrepresentable(method)
 

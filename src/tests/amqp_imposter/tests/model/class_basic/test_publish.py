@@ -15,12 +15,12 @@
 
 import pytest
 
-from amqp_imposter.model import Unrepresentable
 from amqp_imposter.model import domains as d
 from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import methods as m
 
 from ..helpers import (
+    CONSUMER_TAG,
     EXCHANGE,
     QUEUE,
     ROUTING_KEY,
@@ -35,6 +35,7 @@ from ..helpers import (
     error_replies_to,
     publish,
     receive_unwrap,
+    reopen_channel,
     send_unwrap,
     subsets_any_sendable,
 )
@@ -76,7 +77,9 @@ def test_publish_error_closes_channel() -> None:
     send_unwrap(server, m.ChannelClose, reply_code=mf.ReplyCode.NOT_FOUND)
 
     assert not subsets_any_sendable(server, m.BasicAck)
-    assert not isinstance(server.receive(m.ChannelCloseOk()), Unrepresentable)
+
+    receive_unwrap(server, m.ChannelCloseOk())
+    reopen_channel(server)
 
 
 @pytest.mark.parametrize(
@@ -131,6 +134,16 @@ def test_return_discards_publish_error() -> None:
     assert not error_replies_to(server, m.BasicPublish)
 
 
+def test_return_keeps_later_publish_error() -> None:
+    server = channelled()
+
+    publish(server, mandatory=True)
+    publish(server)
+    send_unwrap(server, m.BasicReturn)
+
+    assert error_replies_to(server, m.BasicPublish)
+
+
 def test_reply_discards_publish_error() -> None:
     server = channelled()
 
@@ -144,12 +157,38 @@ def test_reply_discards_publish_error() -> None:
     assert not error_replies_to(server, m.BasicPublish)
 
 
+def test_pending_reply_keeps_publish_error() -> None:
+    server = confirming()
+
+    publish(server)
+    receive_unwrap(server, m.QueueDeclare(queue=QUEUE))
+    publish(server)
+
+    assert error_replies_to(server, m.BasicPublish)
+
+
 def test_delivery_keeps_publish_error() -> None:
     server = consuming()
 
     publish(server)
     deliver(server, 1)
 
+    assert error_replies_to(server, m.BasicPublish)
+
+
+def test_reconsumed_delivery_keeps_publish_error() -> None:
+    server = channelled()
+    consume = m.BasicConsume(queue=QUEUE, consumer_tag=CONSUMER_TAG, no_wait=True)
+
+    receive_unwrap(server, consume)
+    publish(server)
+    receive_unwrap(server, m.BasicCancel(consumer_tag=CONSUMER_TAG, no_wait=True))
+    receive_unwrap(server, consume)
+    delivered = server.send(
+        m.BasicDeliver(consumer_tag=CONSUMER_TAG, delivery_tag=d.LongLong(1))
+    )
+
+    assert isinstance(delivered, m.BasicDeliver)
     assert error_replies_to(server, m.BasicPublish)
 
 

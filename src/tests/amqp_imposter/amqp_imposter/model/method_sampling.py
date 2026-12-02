@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from collections import defaultdict
 from dataclasses import dataclass
 from random import Random
 
@@ -33,7 +34,7 @@ class Stop:
 
 @dataclass(frozen=True, slots=True)
 class MethodSampler(Gen[m.Method | Stop]):
-    unified_by_weighted_selector: tuple[SelectorMethods, ...]
+    matched_by_weighted_selector: tuple[SelectorMethods, ...]
     stop_weight: int
 
     def __post_init__(self) -> None:
@@ -42,11 +43,11 @@ class MethodSampler(Gen[m.Method | Stop]):
 
     def from_randomness(self, randomness: Random) -> m.Method | Stop:
         groups: tuple[tuple[m.Method | Stop, ...], ...] = (
-            *(unified for _, unified in self.unified_by_weighted_selector),
+            *(matched for _, matched in self.matched_by_weighted_selector),
             (Stop(),),
         )
         weights = (
-            *(ws.weight for ws, _ in self.unified_by_weighted_selector),
+            *(ws.weight for ws, _ in self.matched_by_weighted_selector),
             self.stop_weight,
         )
 
@@ -57,21 +58,27 @@ class MethodSampler(Gen[m.Method | Stop]):
 def methods_by_weighted_selector(
     methods: tuple[m.Method, ...], weighted_selectors: tuple[mw.WeightedSelector, ...]
 ) -> tuple[SelectorMethods, ...]:
-    unified_by_selector: list[SelectorMethods] = []
+    matched_by_selector: list[SelectorMethods] = []
 
-    remaining = methods
+    remaining_by_kind: defaultdict[type[m.Method], list[m.Method]] = defaultdict(list)
+    for method in methods:
+        remaining_by_kind[type(method)].append(method)
 
     for ws in weighted_selectors:
         # take all the methods we can match by unifying with the selector
-        pairs = tuple((method, mu.unify(ws.selector, method)) for method in remaining)
-
         # partition to those that could unify and those that couldn't
-        unified = tuple(u for _, u in pairs if u is not None)
-        remaining = tuple(method for method, u in pairs if u is None)
+        matched: list[m.Method] = []
+        unmatched: list[m.Method] = []
+        for method in remaining_by_kind[type(ws.selector)]:
+            if mu.unifiable(ws.selector, method):
+                matched.append(method)
+            else:
+                unmatched.append(method)
 
-        unified_by_selector.append((ws, unified))
+        remaining_by_kind[type(ws.selector)] = unmatched
+        matched_by_selector.append((ws, tuple(matched)))
 
-    return tuple(unified_by_selector)
+    return tuple(matched_by_selector)
 
 
 def make_sampler(
@@ -85,9 +92,9 @@ def make_sampler(
     )
     return MethodSampler(
         tuple(
-            (ws, unified)
-            for ws, unified in methods_by_weighted_selector(methods, effective_wss)
-            if ws.weight > 0 and unified
+            (ws, matched)
+            for ws, matched in methods_by_weighted_selector(methods, effective_wss)
+            if ws.weight > 0 and matched
         ),
         stop_weight,
     )

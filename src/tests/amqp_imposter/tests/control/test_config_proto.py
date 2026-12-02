@@ -44,12 +44,21 @@ CONFIGS = (
         negotiation_options=no.NegotiationOptions(
             mechanisms=("PLAIN", "AMQPLAIN"),
             locales=("en_US", "en_GB"),
-            publisher_confirms=False,
-            basic_nack=False,
-            consumer_cancel_notify=False,
-            channel_max=d.Short(7),
-            frame_max=d.Long(8192),
-            heartbeat=d.Short(60),
+            capabilities=no.Capabilities(
+                publisher_confirms=False, basic_nack=False, consumer_cancel_notify=False
+            ),
+            tunables=no.Tunables(
+                channel_max=d.Short(7), frame_max=d.Long(8192), heartbeat=d.Short(60)
+            ),
+        ),
+    ),
+    replace(
+        se.DEFAULT_SESSION_CONFIG,
+        negotiation_options=replace(
+            no.DEFAULT_NEGOTIATION_OPTIONS,
+            tunables=no.Tunables(
+                channel_max=d.Short(0), frame_max=d.Long(0), heartbeat=d.Short(0)
+            ),
         ),
     ),
     replace(
@@ -111,7 +120,8 @@ def test_negotiation_partial() -> None:
     message = pb.SessionConfig(negotiation_options=pb.NegotiationOptions(heartbeat=60))
 
     assert cp.from_proto(message).negotiation_options == replace(
-        no.DEFAULT_NEGOTIATION_OPTIONS, heartbeat=d.Short(60)
+        no.DEFAULT_NEGOTIATION_OPTIONS,
+        tunables=replace(no.DEFAULT_TUNABLES, heartbeat=d.Short(60)),
     )
 
 

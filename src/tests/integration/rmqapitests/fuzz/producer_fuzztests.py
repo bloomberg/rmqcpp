@@ -107,13 +107,20 @@ def producer_args(producer: ProducerScenario) -> tuple[str, ...]:
 
 
 def producer_properties(producer: ProducerScenario) -> tuple[Property, ...]:
-    exchange_declare = pb.ExchangeDeclare(
-        exchange=producer.exchange, exchange_type="direct", durable=True
+    exchange_declare = pb.ExchangeDeclarePattern(
+        exchange=producer.exchange,
+        exchange_type="direct",
+        durable=True,
+        auto_delete=False,
+        internal=False,
+        arguments=pb.AmqpTable(),
     )
-    queue_declare = pb.QueueDeclare(
+    queue_declare = pb.QueueDeclarePattern(
         queue=producer.queue,
         durable=not producer.auto_delete,
+        exclusive=False,
         auto_delete=producer.auto_delete,
+        arguments=pb.AmqpTable(),
     )
     return (
         check_protocol_legal,
@@ -196,13 +203,13 @@ def test_producer_with_returns(seed: int, imposter: AmqpImposter) -> None:
     # GIVEN
     producer = producer_scenario(seed)
     script = (
-        when_receive(pb.BasicPublishPattern(), then_send=pb.BasicReturnPattern()),
+        when_receive(
+            pb.BasicPublishPattern(),
+            then_send=pb.BasicReturnPattern(),
+        ),
     )
     weights = (
-        weighted(
-            pb.BasicAckSelector(),
-            pb.BASE_WEIGHT // 2,
-        ),
+        weighted(pb.BasicAckSelector(), pb.BASE_WEIGHT // 2),
         weighted(
             pb.ConnectionCloseSelector(class_id=0, method_id=0),
             pb.BASE_WEIGHT // 20,

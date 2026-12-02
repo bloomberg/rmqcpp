@@ -13,8 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pytest
+
 from amqp_imposter.control import client as cl
+from amqp_imposter.control import config_proto as cp
+from amqp_imposter.control import method_proto as mp
 from amqp_imposter.control.v1 import imposter_pb2 as pb
+from amqp_imposter.model import methods as m
+
+from ...helpers import concrete, filled
 
 
 def test_wrap_selector_method() -> None:
@@ -29,3 +36,25 @@ def test_wrap_pattern_method() -> None:
         method = getattr(pb.Pattern(), field.name)
 
         assert cl.pattern(method) == pb.Pattern(**{field.name: method})
+
+
+@pytest.mark.parametrize("seed", range(10))
+@pytest.mark.parametrize("kind", m.METHOD_KINDS, ids=lambda k: k.__name__)
+def test_pattern_matches_same_kind(kind: type[m.Method], seed: int) -> None:
+    ((_, method),) = mp.to_proto(concrete(kind, seed)).ListFields()
+
+    for pattern in (kind(), filled(kind), concrete(kind, seed)):
+        ((_, pattern_method),) = cp.pattern_to_proto(pattern).ListFields()
+        assert cl.pattern_matches(pattern_method, method)
+
+    for other_kind in m.METHOD_KINDS:
+        if other_kind is not kind:
+            ((_, pattern_method),) = cp.pattern_to_proto(other_kind()).ListFields()
+            assert not cl.pattern_matches(pattern_method, method)
+
+
+def test_pattern_does_not_match_different_field() -> None:
+    assert not cl.pattern_matches(
+        pb.BasicRejectPattern(requeue=False),
+        pb.BasicReject(delivery_tag=3, requeue=True),
+    )

@@ -13,7 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from amqp_imposter.model import ModelServer, NegotiationOptions
+from dataclasses import replace
+
+from amqp_imposter.model import (
+    DEFAULT_NEGOTIATION_OPTIONS,
+    ModelServer,
+    NegotiationOptions,
+)
 from amqp_imposter.model import domains as d
 from amqp_imposter.model import methods as m
 
@@ -34,7 +40,9 @@ from ..helpers import (
 
 PREFETCH_COUNT = 10
 CHANNEL_MAX = d.Short(d.Short.MAX)
-NEGOTIATION_OPTIONS = NegotiationOptions(channel_max=CHANNEL_MAX)
+NEGOTIATION_OPTIONS = NegotiationOptions(
+    tunables=replace(DEFAULT_NEGOTIATION_OPTIONS.tunables, channel_max=CHANNEL_MAX)
+)
 
 
 def traced_connect(server: ModelServer) -> None:

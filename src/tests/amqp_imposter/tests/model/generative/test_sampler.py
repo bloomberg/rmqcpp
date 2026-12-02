@@ -186,8 +186,8 @@ def test_selector_too_specific() -> None:
     sampler = msa.make_sampler(server.sendables(), (specific,), mw.STOP_WEIGHT)
 
     cancels = [
-        (ws.selector, len(unified))
-        for ws, unified in sampler.unified_by_weighted_selector
+        (ws.selector, len(matched))
+        for ws, matched in sampler.matched_by_weighted_selector
         if isinstance(ws.selector, m.BasicCancel)
     ]
     assert cancels == [(specific.selector, 1)]
@@ -213,7 +213,7 @@ def test_spurious_weighted_selector() -> None:
 
     sampler = msa.make_sampler(server.sendables(), spurious, mw.STOP_WEIGHT)
 
-    weights = [ws.weight for ws, _ in sampler.unified_by_weighted_selector]
+    weights = [ws.weight for ws, _ in sampler.matched_by_weighted_selector]
     assert WEIGHT not in weights
 
 

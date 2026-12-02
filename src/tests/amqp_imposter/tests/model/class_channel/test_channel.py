@@ -15,6 +15,7 @@
 
 import pytest
 
+from amqp_imposter.model import Unrepresentable
 from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import methods as m
 
@@ -64,13 +65,26 @@ def test_reopen_open_channel_closes_connection() -> None:
     )
 
 
+def test_close_ok_on_open_channel_raises() -> None:
+    server = channelled()
+
+    assert isinstance(server.receive(m.ChannelCloseOk()), Unrepresentable)
+
+
 @pytest.mark.parametrize("close", DO_CHANNEL_CLOSE, ids=lambda c: c.__name__)
-def test_method_on_closed_channel_closes_connection(close: DoTeardown) -> None:
+@pytest.mark.parametrize(
+    "method",
+    (m.ConfirmSelect(), m.ChannelCloseOk()),
+    ids=lambda method: type(method).__name__,
+)
+def test_method_on_closed_channel_closes_connection(
+    close: DoTeardown, method: m.Method
+) -> None:
     server = channelled()
 
     close(server)
-    receive_unwrap(server, m.ConfirmSelect())
+    receive_unwrap(server, method)
 
-    assert error_replies_to(server, m.ConfirmSelect) == connection_errors(
+    assert error_replies_to(server, type(method)) == connection_errors(
         mf.ReplyCode.CHANNEL_ERROR
     )

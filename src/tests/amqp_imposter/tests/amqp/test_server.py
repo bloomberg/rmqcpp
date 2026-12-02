@@ -18,7 +18,7 @@ import socket
 import struct
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -26,6 +26,7 @@ from amqp_imposter.amqp import method_framing as fr
 from amqp_imposter.amqp import session as se
 from amqp_imposter.amqp.server import HOST, AmqpServer
 from amqp_imposter.amqp.transcript import TranscriptEvent as ev
+from amqp_imposter.model import domains as d
 from amqp_imposter.model import methods as m
 from amqp_imposter.model.method_weights import (
     UNPROMPTED_CONNECTION_CLOSE,
@@ -39,6 +40,7 @@ from .helpers import (
     CONNECTION_TUNE_OK,
     FRAME_MAX,
     GREETING_WEIGHTS,
+    MAX_BUFFER,
     SCRIPTED_REPLIES,
     SEED,
     STOP_WEIGHT_DRAIN,
@@ -80,11 +82,14 @@ def make_amqp_server(idle_millis: int = se.DEFAULT_IDLE_MILLIS) -> AmqpServer:
     return AmqpServer(se.Session(make_config(idle_millis)))
 
 
+@dataclass(slots=True)
 class SlowAmqpServer(AmqpServer):
+    action_delay_s: float = ACTION_DELAY_S
+
     async def do_actions(
         self, actions: tuple[se.SocketAction, ...], writer: asyncio.StreamWriter
     ) -> bool:
-        await asyncio.sleep(ACTION_DELAY_S)
+        await asyncio.sleep(self.action_delay_s)
         return await super().do_actions(actions, writer)
 
 
@@ -105,7 +110,10 @@ async def egress_of(reader: asyncio.StreamReader) -> tuple[fr.Ingress, ...]:
     async with asyncio.timeout(2.0):
         while True:
             buffer += await reader.read(4096)
-            items, buffer = fr.decode(buffer, FRAME_MAX)
+            items = tuple(
+                item
+                for item, _ in fr.decode_many(buffer, lambda: FRAME_MAX, MAX_BUFFER)
+            )
             if items:
                 return items
 
@@ -129,8 +137,9 @@ async def decode_until_eof(reader: asyncio.StreamReader) -> tuple[fr.Ingress, ..
         while chunk := await reader.read(4096):
             buffer += chunk
 
-    items, _ = fr.decode(buffer, FRAME_MAX)
-    return items
+    return tuple(
+        item for item, _ in fr.decode_many(buffer, lambda: FRAME_MAX, MAX_BUFFER)
+    )
 
 
 async def test_start_ephemeral_port() -> None:
@@ -385,7 +394,65 @@ async def test_heartbeat_does_not_reset_idle_timer() -> None:
         await writer.drain()
         await asyncio.sleep(0.01)
 
-    assert ev.IDLE_TIMEOUT in transcript_events(server.session.transcript_lines())
+    events = transcript_events(server.session.transcript_lines())
+    assert ev.HEARTBEAT_INGRESS in events
+    assert ev.IDLE_TIMEOUT in events
+
+    await close_writer(writer)
+    await server.stop()
+
+
+async def test_heartbeat_negotiated() -> None:
+    loop = asyncio.get_running_loop()
+    server = make_amqp_server()
+    port = await server.start()
+    reader, writer = await make_amqp_client(port)
+
+    writer.write(fr.PROTOCOL_HEADER_091)
+    writer.write(encoded_method(CONNECTION_START_OK))
+    writer.write(encoded_method(replace(CONNECTION_TUNE_OK, heartbeat=d.Short(1))))
+    await writer.drain()
+    await asyncio.sleep(1.5)
+    writer.write(fr.encode(fr.Heartbeat(), FRAME_MAX))
+    await writer.drain()
+    silent_since = loop.time()
+
+    buffer = b""
+    async with asyncio.timeout(4.0):
+        while chunk := await reader.read(4096):
+            buffer += chunk
+
+    items = [item for item, _ in fr.decode_many(buffer, lambda: FRAME_MAX, MAX_BUFFER)]
+    events = transcript_events(server.session.transcript_lines())
+
+    assert fr.Heartbeat() in items
+    assert loop.time() - silent_since >= 1.5
+    assert ev.HEARTBEAT_EGRESS in events
+    assert ev.HEARTBEAT_TIMEOUT in events
+
+    await close_writer(writer)
+    await server.stop()
+
+
+async def test_slow_egress_does_not_starve_heartbeat() -> None:
+    server = SlowAmqpServer(se.Session(make_config()), action_delay_s=2.1)
+    port = await server.start()
+    _, writer = await make_amqp_client(port)
+
+    writer.write(fr.PROTOCOL_HEADER_091)
+    writer.write(encoded_method(CONNECTION_START_OK))
+    writer.write(encoded_method(replace(CONNECTION_TUNE_OK, heartbeat=d.Short(1))))
+    await writer.drain()
+
+    with suppress(ConnectionError):
+        for _ in range(14):
+            await asyncio.sleep(0.5)
+            writer.write(fr.encode(fr.Heartbeat(), FRAME_MAX))
+            await writer.drain()
+
+    events = transcript_events(server.session.transcript_lines())
+    assert ev.HEARTBEAT_INGRESS in events
+    assert ev.HEARTBEAT_TIMEOUT not in events
 
     await close_writer(writer)
     await server.stop()

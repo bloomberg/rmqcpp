@@ -63,10 +63,12 @@ class _TranscriptEventEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_Trans
     TRANSCRIPT_EVENT_IDLE_TIMEOUT: _TranscriptEvent.ValueType  # 5
     TRANSCRIPT_EVENT_PROTOCOL_HEADER: _TranscriptEvent.ValueType  # 6
     TRANSCRIPT_EVENT_FRAME_MALFORMED: _TranscriptEvent.ValueType  # 7
-    TRANSCRIPT_EVENT_FRAME_HEARTBEAT: _TranscriptEvent.ValueType  # 8
+    TRANSCRIPT_EVENT_HEARTBEAT_INGRESS: _TranscriptEvent.ValueType  # 8
     TRANSCRIPT_EVENT_METHOD_INGRESS: _TranscriptEvent.ValueType  # 9
     TRANSCRIPT_EVENT_METHOD_EGRESS: _TranscriptEvent.ValueType  # 10
     TRANSCRIPT_EVENT_METHOD_UNREPRESENTABLE: _TranscriptEvent.ValueType  # 11
+    TRANSCRIPT_EVENT_HEARTBEAT_EGRESS: _TranscriptEvent.ValueType  # 12
+    TRANSCRIPT_EVENT_HEARTBEAT_TIMEOUT: _TranscriptEvent.ValueType  # 13
 
 class TranscriptEvent(_TranscriptEvent, metaclass=_TranscriptEventEnumTypeWrapper): ...
 
@@ -78,10 +80,12 @@ TRANSCRIPT_EVENT_TCP_DOWN: TranscriptEvent.ValueType  # 4
 TRANSCRIPT_EVENT_IDLE_TIMEOUT: TranscriptEvent.ValueType  # 5
 TRANSCRIPT_EVENT_PROTOCOL_HEADER: TranscriptEvent.ValueType  # 6
 TRANSCRIPT_EVENT_FRAME_MALFORMED: TranscriptEvent.ValueType  # 7
-TRANSCRIPT_EVENT_FRAME_HEARTBEAT: TranscriptEvent.ValueType  # 8
+TRANSCRIPT_EVENT_HEARTBEAT_INGRESS: TranscriptEvent.ValueType  # 8
 TRANSCRIPT_EVENT_METHOD_INGRESS: TranscriptEvent.ValueType  # 9
 TRANSCRIPT_EVENT_METHOD_EGRESS: TranscriptEvent.ValueType  # 10
 TRANSCRIPT_EVENT_METHOD_UNREPRESENTABLE: TranscriptEvent.ValueType  # 11
+TRANSCRIPT_EVENT_HEARTBEAT_EGRESS: TranscriptEvent.ValueType  # 12
+TRANSCRIPT_EVENT_HEARTBEAT_TIMEOUT: TranscriptEvent.ValueType  # 13
 Global___TranscriptEvent: _TypeAlias = TranscriptEvent  # noqa: Y015
 
 @_typing.final
@@ -417,18 +421,15 @@ class ConnectionStart(_message.Message):
     VERSION_MINOR_FIELD_NUMBER: _builtins.int
     MECHANISMS_FIELD_NUMBER: _builtins.int
     LOCALES_FIELD_NUMBER: _builtins.int
-    PUBLISHER_CONFIRMS_FIELD_NUMBER: _builtins.int
-    BASIC_NACK_FIELD_NUMBER: _builtins.int
-    CONSUMER_CANCEL_NOTIFY_FIELD_NUMBER: _builtins.int
+    SERVER_PROPERTIES_FIELD_NUMBER: _builtins.int
     version_major: _builtins.int
     version_minor: _builtins.int
-    publisher_confirms: _builtins.bool
-    basic_nack: _builtins.bool
-    consumer_cancel_notify: _builtins.bool
     @_builtins.property
     def mechanisms(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]: ...
     @_builtins.property
     def locales(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]: ...
+    @_builtins.property
+    def server_properties(self) -> Global___AmqpTable: ...
     def __init__(
         self,
         *,
@@ -436,15 +437,15 @@ class ConnectionStart(_message.Message):
         version_minor: _builtins.int = ...,
         mechanisms: _abc.Iterable[_builtins.str] | None = ...,
         locales: _abc.Iterable[_builtins.str] | None = ...,
-        publisher_confirms: _builtins.bool = ...,
-        basic_nack: _builtins.bool = ...,
-        consumer_cancel_notify: _builtins.bool = ...,
+        server_properties: Global___AmqpTable | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_server_properties", b"_server_properties", "server_properties", b"server_properties"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["basic_nack", b"basic_nack", "consumer_cancel_notify", b"consumer_cancel_notify", "locales", b"locales", "mechanisms", b"mechanisms", "publisher_confirms", b"publisher_confirms", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_server_properties", b"_server_properties", "locales", b"locales", "mechanisms", b"mechanisms", "server_properties", b"server_properties", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__server_properties: _TypeAlias = _typing.Literal["server_properties"]  # noqa: Y015
+    _WhichOneofArgType__server_properties: _TypeAlias = _typing.Literal["_server_properties", b"_server_properties"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__server_properties) -> _WhichOneofReturnType__server_properties | None: ...
 
 Global___ConnectionStart: _TypeAlias = ConnectionStart  # noqa: Y015
 
@@ -456,18 +457,15 @@ class ConnectionStartSelector(_message.Message):
     VERSION_MINOR_FIELD_NUMBER: _builtins.int
     MECHANISMS_FIELD_NUMBER: _builtins.int
     LOCALES_FIELD_NUMBER: _builtins.int
-    PUBLISHER_CONFIRMS_FIELD_NUMBER: _builtins.int
-    BASIC_NACK_FIELD_NUMBER: _builtins.int
-    CONSUMER_CANCEL_NOTIFY_FIELD_NUMBER: _builtins.int
+    SERVER_PROPERTIES_FIELD_NUMBER: _builtins.int
     version_major: _builtins.int
     version_minor: _builtins.int
-    publisher_confirms: _builtins.bool
-    basic_nack: _builtins.bool
-    consumer_cancel_notify: _builtins.bool
     @_builtins.property
     def mechanisms(self) -> Global___StringList: ...
     @_builtins.property
     def locales(self) -> Global___StringList: ...
+    @_builtins.property
+    def server_properties(self) -> Global___AmqpTable: ...
     def __init__(
         self,
         *,
@@ -475,38 +473,28 @@ class ConnectionStartSelector(_message.Message):
         version_minor: _builtins.int | None = ...,
         mechanisms: Global___StringList | None = ...,
         locales: Global___StringList | None = ...,
-        publisher_confirms: _builtins.bool | None = ...,
-        basic_nack: _builtins.bool | None = ...,
-        consumer_cancel_notify: _builtins.bool | None = ...,
+        server_properties: Global___AmqpTable | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_basic_nack", b"_basic_nack", "_consumer_cancel_notify", b"_consumer_cancel_notify", "_locales", b"_locales", "_mechanisms", b"_mechanisms", "_publisher_confirms", b"_publisher_confirms", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "basic_nack", b"basic_nack", "consumer_cancel_notify", b"consumer_cancel_notify", "locales", b"locales", "mechanisms", b"mechanisms", "publisher_confirms", b"publisher_confirms", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_locales", b"_locales", "_mechanisms", b"_mechanisms", "_server_properties", b"_server_properties", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "locales", b"locales", "mechanisms", b"mechanisms", "server_properties", b"server_properties", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_basic_nack", b"_basic_nack", "_consumer_cancel_notify", b"_consumer_cancel_notify", "_locales", b"_locales", "_mechanisms", b"_mechanisms", "_publisher_confirms", b"_publisher_confirms", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "basic_nack", b"basic_nack", "consumer_cancel_notify", b"consumer_cancel_notify", "locales", b"locales", "mechanisms", b"mechanisms", "publisher_confirms", b"publisher_confirms", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_locales", b"_locales", "_mechanisms", b"_mechanisms", "_server_properties", b"_server_properties", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "locales", b"locales", "mechanisms", b"mechanisms", "server_properties", b"server_properties", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    _WhichOneofReturnType__basic_nack: _TypeAlias = _typing.Literal["basic_nack"]  # noqa: Y015
-    _WhichOneofArgType__basic_nack: _TypeAlias = _typing.Literal["_basic_nack", b"_basic_nack"]  # noqa: Y015
-    _WhichOneofReturnType__consumer_cancel_notify: _TypeAlias = _typing.Literal["consumer_cancel_notify"]  # noqa: Y015
-    _WhichOneofArgType__consumer_cancel_notify: _TypeAlias = _typing.Literal["_consumer_cancel_notify", b"_consumer_cancel_notify"]  # noqa: Y015
     _WhichOneofReturnType__locales: _TypeAlias = _typing.Literal["locales"]  # noqa: Y015
     _WhichOneofArgType__locales: _TypeAlias = _typing.Literal["_locales", b"_locales"]  # noqa: Y015
     _WhichOneofReturnType__mechanisms: _TypeAlias = _typing.Literal["mechanisms"]  # noqa: Y015
     _WhichOneofArgType__mechanisms: _TypeAlias = _typing.Literal["_mechanisms", b"_mechanisms"]  # noqa: Y015
-    _WhichOneofReturnType__publisher_confirms: _TypeAlias = _typing.Literal["publisher_confirms"]  # noqa: Y015
-    _WhichOneofArgType__publisher_confirms: _TypeAlias = _typing.Literal["_publisher_confirms", b"_publisher_confirms"]  # noqa: Y015
+    _WhichOneofReturnType__server_properties: _TypeAlias = _typing.Literal["server_properties"]  # noqa: Y015
+    _WhichOneofArgType__server_properties: _TypeAlias = _typing.Literal["_server_properties", b"_server_properties"]  # noqa: Y015
     _WhichOneofReturnType__version_major: _TypeAlias = _typing.Literal["version_major"]  # noqa: Y015
     _WhichOneofArgType__version_major: _TypeAlias = _typing.Literal["_version_major", b"_version_major"]  # noqa: Y015
     _WhichOneofReturnType__version_minor: _TypeAlias = _typing.Literal["version_minor"]  # noqa: Y015
     _WhichOneofArgType__version_minor: _TypeAlias = _typing.Literal["_version_minor", b"_version_minor"]  # noqa: Y015
     @_typing.overload
-    def WhichOneof(self, oneof_group: _WhichOneofArgType__basic_nack) -> _WhichOneofReturnType__basic_nack | None: ...
-    @_typing.overload
-    def WhichOneof(self, oneof_group: _WhichOneofArgType__consumer_cancel_notify) -> _WhichOneofReturnType__consumer_cancel_notify | None: ...
-    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__locales) -> _WhichOneofReturnType__locales | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__mechanisms) -> _WhichOneofReturnType__mechanisms | None: ...
     @_typing.overload
-    def WhichOneof(self, oneof_group: _WhichOneofArgType__publisher_confirms) -> _WhichOneofReturnType__publisher_confirms | None: ...
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__server_properties) -> _WhichOneofReturnType__server_properties | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__version_major) -> _WhichOneofReturnType__version_major | None: ...
     @_typing.overload
@@ -522,18 +510,15 @@ class ConnectionStartPattern(_message.Message):
     VERSION_MINOR_FIELD_NUMBER: _builtins.int
     MECHANISMS_FIELD_NUMBER: _builtins.int
     LOCALES_FIELD_NUMBER: _builtins.int
-    PUBLISHER_CONFIRMS_FIELD_NUMBER: _builtins.int
-    BASIC_NACK_FIELD_NUMBER: _builtins.int
-    CONSUMER_CANCEL_NOTIFY_FIELD_NUMBER: _builtins.int
+    SERVER_PROPERTIES_FIELD_NUMBER: _builtins.int
     version_major: _builtins.int
     version_minor: _builtins.int
-    publisher_confirms: _builtins.bool
-    basic_nack: _builtins.bool
-    consumer_cancel_notify: _builtins.bool
     @_builtins.property
     def mechanisms(self) -> Global___StringList: ...
     @_builtins.property
     def locales(self) -> Global___StringList: ...
+    @_builtins.property
+    def server_properties(self) -> Global___AmqpTable: ...
     def __init__(
         self,
         *,
@@ -541,38 +526,28 @@ class ConnectionStartPattern(_message.Message):
         version_minor: _builtins.int | None = ...,
         mechanisms: Global___StringList | None = ...,
         locales: Global___StringList | None = ...,
-        publisher_confirms: _builtins.bool | None = ...,
-        basic_nack: _builtins.bool | None = ...,
-        consumer_cancel_notify: _builtins.bool | None = ...,
+        server_properties: Global___AmqpTable | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_basic_nack", b"_basic_nack", "_consumer_cancel_notify", b"_consumer_cancel_notify", "_locales", b"_locales", "_mechanisms", b"_mechanisms", "_publisher_confirms", b"_publisher_confirms", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "basic_nack", b"basic_nack", "consumer_cancel_notify", b"consumer_cancel_notify", "locales", b"locales", "mechanisms", b"mechanisms", "publisher_confirms", b"publisher_confirms", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_locales", b"_locales", "_mechanisms", b"_mechanisms", "_server_properties", b"_server_properties", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "locales", b"locales", "mechanisms", b"mechanisms", "server_properties", b"server_properties", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_basic_nack", b"_basic_nack", "_consumer_cancel_notify", b"_consumer_cancel_notify", "_locales", b"_locales", "_mechanisms", b"_mechanisms", "_publisher_confirms", b"_publisher_confirms", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "basic_nack", b"basic_nack", "consumer_cancel_notify", b"consumer_cancel_notify", "locales", b"locales", "mechanisms", b"mechanisms", "publisher_confirms", b"publisher_confirms", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_locales", b"_locales", "_mechanisms", b"_mechanisms", "_server_properties", b"_server_properties", "_version_major", b"_version_major", "_version_minor", b"_version_minor", "locales", b"locales", "mechanisms", b"mechanisms", "server_properties", b"server_properties", "version_major", b"version_major", "version_minor", b"version_minor"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    _WhichOneofReturnType__basic_nack: _TypeAlias = _typing.Literal["basic_nack"]  # noqa: Y015
-    _WhichOneofArgType__basic_nack: _TypeAlias = _typing.Literal["_basic_nack", b"_basic_nack"]  # noqa: Y015
-    _WhichOneofReturnType__consumer_cancel_notify: _TypeAlias = _typing.Literal["consumer_cancel_notify"]  # noqa: Y015
-    _WhichOneofArgType__consumer_cancel_notify: _TypeAlias = _typing.Literal["_consumer_cancel_notify", b"_consumer_cancel_notify"]  # noqa: Y015
     _WhichOneofReturnType__locales: _TypeAlias = _typing.Literal["locales"]  # noqa: Y015
     _WhichOneofArgType__locales: _TypeAlias = _typing.Literal["_locales", b"_locales"]  # noqa: Y015
     _WhichOneofReturnType__mechanisms: _TypeAlias = _typing.Literal["mechanisms"]  # noqa: Y015
     _WhichOneofArgType__mechanisms: _TypeAlias = _typing.Literal["_mechanisms", b"_mechanisms"]  # noqa: Y015
-    _WhichOneofReturnType__publisher_confirms: _TypeAlias = _typing.Literal["publisher_confirms"]  # noqa: Y015
-    _WhichOneofArgType__publisher_confirms: _TypeAlias = _typing.Literal["_publisher_confirms", b"_publisher_confirms"]  # noqa: Y015
+    _WhichOneofReturnType__server_properties: _TypeAlias = _typing.Literal["server_properties"]  # noqa: Y015
+    _WhichOneofArgType__server_properties: _TypeAlias = _typing.Literal["_server_properties", b"_server_properties"]  # noqa: Y015
     _WhichOneofReturnType__version_major: _TypeAlias = _typing.Literal["version_major"]  # noqa: Y015
     _WhichOneofArgType__version_major: _TypeAlias = _typing.Literal["_version_major", b"_version_major"]  # noqa: Y015
     _WhichOneofReturnType__version_minor: _TypeAlias = _typing.Literal["version_minor"]  # noqa: Y015
     _WhichOneofArgType__version_minor: _TypeAlias = _typing.Literal["_version_minor", b"_version_minor"]  # noqa: Y015
     @_typing.overload
-    def WhichOneof(self, oneof_group: _WhichOneofArgType__basic_nack) -> _WhichOneofReturnType__basic_nack | None: ...
-    @_typing.overload
-    def WhichOneof(self, oneof_group: _WhichOneofArgType__consumer_cancel_notify) -> _WhichOneofReturnType__consumer_cancel_notify | None: ...
-    @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__locales) -> _WhichOneofReturnType__locales | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__mechanisms) -> _WhichOneofReturnType__mechanisms | None: ...
     @_typing.overload
-    def WhichOneof(self, oneof_group: _WhichOneofArgType__publisher_confirms) -> _WhichOneofReturnType__publisher_confirms | None: ...
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__server_properties) -> _WhichOneofReturnType__server_properties | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__version_major) -> _WhichOneofReturnType__version_major | None: ...
     @_typing.overload
@@ -587,21 +562,27 @@ class ConnectionStartOk(_message.Message):
     MECHANISM_FIELD_NUMBER: _builtins.int
     LOCALE_FIELD_NUMBER: _builtins.int
     RESPONSE_FIELD_NUMBER: _builtins.int
+    CLIENT_PROPERTIES_FIELD_NUMBER: _builtins.int
     mechanism: _builtins.str
     locale: _builtins.str
     response: _builtins.str
+    @_builtins.property
+    def client_properties(self) -> Global___AmqpTable: ...
     def __init__(
         self,
         *,
         mechanism: _builtins.str = ...,
         locale: _builtins.str = ...,
         response: _builtins.str = ...,
+        client_properties: Global___AmqpTable | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_client_properties", b"_client_properties", "client_properties", b"client_properties"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["locale", b"locale", "mechanism", b"mechanism", "response", b"response"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_client_properties", b"_client_properties", "client_properties", b"client_properties", "locale", b"locale", "mechanism", b"mechanism", "response", b"response"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType__client_properties: _TypeAlias = _typing.Literal["client_properties"]  # noqa: Y015
+    _WhichOneofArgType__client_properties: _TypeAlias = _typing.Literal["_client_properties", b"_client_properties"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__client_properties) -> _WhichOneofReturnType__client_properties | None: ...
 
 Global___ConnectionStartOk: _TypeAlias = ConnectionStartOk  # noqa: Y015
 
@@ -641,26 +622,34 @@ class ConnectionStartOkPattern(_message.Message):
     MECHANISM_FIELD_NUMBER: _builtins.int
     LOCALE_FIELD_NUMBER: _builtins.int
     RESPONSE_FIELD_NUMBER: _builtins.int
+    CLIENT_PROPERTIES_FIELD_NUMBER: _builtins.int
     mechanism: _builtins.str
     locale: _builtins.str
     response: _builtins.str
+    @_builtins.property
+    def client_properties(self) -> Global___AmqpTable: ...
     def __init__(
         self,
         *,
         mechanism: _builtins.str | None = ...,
         locale: _builtins.str | None = ...,
         response: _builtins.str | None = ...,
+        client_properties: Global___AmqpTable | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_locale", b"_locale", "_mechanism", b"_mechanism", "_response", b"_response", "locale", b"locale", "mechanism", b"mechanism", "response", b"response"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_client_properties", b"_client_properties", "_locale", b"_locale", "_mechanism", b"_mechanism", "_response", b"_response", "client_properties", b"client_properties", "locale", b"locale", "mechanism", b"mechanism", "response", b"response"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_locale", b"_locale", "_mechanism", b"_mechanism", "_response", b"_response", "locale", b"locale", "mechanism", b"mechanism", "response", b"response"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_client_properties", b"_client_properties", "_locale", b"_locale", "_mechanism", b"_mechanism", "_response", b"_response", "client_properties", b"client_properties", "locale", b"locale", "mechanism", b"mechanism", "response", b"response"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    _WhichOneofReturnType__client_properties: _TypeAlias = _typing.Literal["client_properties"]  # noqa: Y015
+    _WhichOneofArgType__client_properties: _TypeAlias = _typing.Literal["_client_properties", b"_client_properties"]  # noqa: Y015
     _WhichOneofReturnType__locale: _TypeAlias = _typing.Literal["locale"]  # noqa: Y015
     _WhichOneofArgType__locale: _TypeAlias = _typing.Literal["_locale", b"_locale"]  # noqa: Y015
     _WhichOneofReturnType__mechanism: _TypeAlias = _typing.Literal["mechanism"]  # noqa: Y015
     _WhichOneofArgType__mechanism: _TypeAlias = _typing.Literal["_mechanism", b"_mechanism"]  # noqa: Y015
     _WhichOneofReturnType__response: _TypeAlias = _typing.Literal["response"]  # noqa: Y015
     _WhichOneofArgType__response: _TypeAlias = _typing.Literal["_response", b"_response"]  # noqa: Y015
+    @_typing.overload
+    def WhichOneof(self, oneof_group: _WhichOneofArgType__client_properties) -> _WhichOneofReturnType__client_properties | None: ...
     @_typing.overload
     def WhichOneof(self, oneof_group: _WhichOneofArgType__locale) -> _WhichOneofReturnType__locale | None: ...
     @_typing.overload
