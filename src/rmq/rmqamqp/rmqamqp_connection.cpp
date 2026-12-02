@@ -52,6 +52,7 @@
 #include <bsl_functional.h>
 #include <bsl_limits.h>
 #include <bsl_memory.h>
+#include <bsl_sstream.h>
 #include <bsl_string.h>
 #include <bsl_utility.h>
 #include <bsl_vector.h>
@@ -87,6 +88,29 @@ const bsl::uint16_t k_MAX_HEARTBEAT_TIMEOUT_SEC = 60;
 const bsl::uint16_t k_DEFAULT_HUNG_TIMER_SEC    = 60;
 
 BALL_LOG_SET_NAMESPACE_CATEGORY("RMQAMQP.CONNECTION")
+
+/// Returns true if `mechanism` is one of the whitespace separated SASL
+/// mechanism names the broker advertised in Connection.Start. Matching is
+/// exact and case sensitive. An empty `mechanism` never matches, so
+/// Credentials which do not name a mechanism fail closed.
+bool brokerOffersMechanism(const bsl::string& advertised,
+                           const bsl::string& mechanism)
+{
+    if (mechanism.empty()) {
+        return false;
+    }
+
+    bsl::istringstream iss(advertised);
+    bsl::string offered;
+
+    while (iss >> offered) {
+        if (offered == mechanism) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 void setChainProperties(rmqt::FieldTable& props,
                         const rmqt::FieldTable& base,
@@ -412,11 +436,32 @@ void Connection::updateState(State state)
 
 void Connection::onCloseOkWritten() { closeSocket(WILL_RETRY); }
 
-void Connection::sendConnectionStartOk()
+void Connection::sendConnectionStartOk(const rmqamqpt::ConnectionStart& start)
 {
+    const bsl::string mechanism = d_credentials->authenticationMechanism();
+
+    if (!brokerOffersMechanism(start.mechanisms(), mechanism)) {
+        const bsl::string error =
+            "Broker does not offer authentication mechanism '" + mechanism +
+            "', advertised: '" + start.mechanisms() + "'";
+
+        BALL_LOG_ERROR << error << ": " << connectionDebugName();
+
+        connectionException(rmqamqpt::Constants::NOT_IMPLEMENTED,
+                            error,
+                            rmqamqpt::ConnectionMethod::CLASS_ID,
+                            rmqamqpt::ConnectionStart::METHOD_ID);
+
+        d_retryHandler->errorCallback()("Connection=" + d_connectionName + " " +
+                                            error,
+                                        rmqamqpt::Constants::NOT_IMPLEMENTED);
+
+        return;
+    }
+
     rmqamqpt::ConnectionStartOk startOkMethod(
         d_clientProperties,
-        rmqamqpt::Constants::AUTHENTICATION_MECHANISM,
+        mechanism,
         d_credentials->formatCredentials(),
         rmqamqpt::Constants::LOCALE);
 
@@ -680,7 +725,7 @@ class Connection::ConnectionMethodProcessor {
     {
         if (expectedState(start, Connection::PROTOCOL_HEADER_SENT)) {
             conn.updateState(CONNECTION_START_RECEIVED);
-            conn.sendConnectionStartOk();
+            conn.sendConnectionStartOk(start);
         }
     }
 

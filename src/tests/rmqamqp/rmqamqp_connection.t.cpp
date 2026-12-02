@@ -33,6 +33,7 @@
 #include <rmqt_consumerack.h>
 #include <rmqt_consumerackbatch.h>
 #include <rmqt_consumerconfig.h>
+#include <rmqt_credentials.h>
 #include <rmqt_fieldvalue.h>
 #include <rmqt_plaincredentials.h>
 #include <rmqt_simpleendpoint.h>
@@ -65,6 +66,28 @@ namespace {
 BALL_LOG_SET_NAMESPACE_CATEGORY("RMQAMQP.CONNECTION.TESTS")
 
 const char* TEST_VHOST = "vhostname";
+
+/// Credentials for a mechanism other than PLAIN, to prove the mechanism
+/// sent in Connection.Start-ok comes from the credentials object.
+class CustomCredentials : public rmqt::Credentials {
+  public:
+    CustomCredentials(const bsl::string& mechanism, const bsl::string& response)
+    : d_mechanism(mechanism)
+    , d_response(response)
+    {
+    }
+
+    bsl::string formatCredentials() BSLS_KEYWORD_OVERRIDE { return d_response; }
+
+    bsl::string authenticationMechanism() BSLS_KEYWORD_OVERRIDE
+    {
+        return d_mechanism;
+    }
+
+  private:
+    bsl::string d_mechanism;
+    bsl::string d_response;
+};
 
 void noOpOnError(const bsl::string&, int) {}
 
@@ -418,7 +441,7 @@ class ConnectionTests : public ::testing::Test {
     StrictMock<rmqamqp::Connection::ConnectedCallback> d_onConnectCb;
 
     bsl::shared_ptr<rmqt::SimpleEndpoint> d_endpoint;
-    bsl::shared_ptr<rmqt::PlainCredentials> d_credentials;
+    bsl::shared_ptr<rmqt::Credentials> d_credentials;
 
     bsl::shared_ptr<MockConnection> d_connection;
 
@@ -483,43 +506,58 @@ class ConnectionTests : public ::testing::Test {
             Constants::PROTOCOL_HEADER_LENGTH));
     }
 
-    void expectHeaderAndStartFrames(
-        const rmqt::FieldTable& clientProperties =
-            generateDefaultClientProperties("test-connection"))
+    static bsl::vector<bsl::string> defaultSASLMechanisms()
     {
+        bsl::vector<bsl::string> mechanisms;
+        mechanisms.push_back("PLAIN");
+        mechanisms.push_back("AMQPLAIN");
+        return mechanisms;
+    }
 
-        expectHeader();
-
+    /// Queue the inbound Connection.Start advertising `mechanisms`.
+    void expectStartFrame(const bsl::vector<bsl::string>& mechanisms)
+    {
         const uint16_t channel = 0;
 
-        {
-            Frame startFrame;
-            rmqt::FieldTable ft;
-            ft["foo"] = rmqt::FieldValue(bsl::string("string"));
-            bsl::vector<bsl::string> mechanisms;
-            mechanisms.push_back("PLAIN");
-            mechanisms.push_back("AMQPLAIN");
-            bsl::vector<bsl::string> locales;
-            locales.push_back("en-US");
+        Frame startFrame;
+        rmqt::FieldTable ft;
+        ft["foo"] = rmqt::FieldValue(bsl::string("string"));
+        bsl::vector<bsl::string> locales;
+        locales.push_back("en-US");
 
-            ConnectionStart startMethod(0, 9, ft, mechanisms, locales);
-            Framer::makeMethodFrame(
-                &startFrame, channel, Method(ConnectionMethod(startMethod)));
-            d_replayFrame.pushInbound(
-                bsl::make_shared<SerializedFrame>(startFrame));
-        }
-        {
-            ConnectionStartOk startOkMethod(clientProperties,
-                                            Constants::AUTHENTICATION_MECHANISM,
-                                            bsl::string("\0guest\0guest", 12),
-                                            Constants::LOCALE);
-            Frame startOkFrame;
-            Framer::makeMethodFrame(&startOkFrame,
-                                    channel,
-                                    Method(ConnectionMethod(startOkMethod)));
-            d_replayFrame.pushOutbound(
-                bsl::make_shared<SerializedFrame>(startOkFrame));
-        }
+        ConnectionStart startMethod(0, 9, ft, mechanisms, locales);
+        Framer::makeMethodFrame(
+            &startFrame, channel, Method(ConnectionMethod(startMethod)));
+        d_replayFrame.pushInbound(
+            bsl::make_shared<SerializedFrame>(startFrame));
+    }
+
+    /// Queue the outbound Connection.Start-ok the client is expected to send.
+    void expectStartOkFrame(const rmqt::FieldTable& clientProperties,
+                            const bsl::string& mechanism,
+                            const bsl::string& response)
+    {
+        const uint16_t channel = 0;
+
+        ConnectionStartOk startOkMethod(
+            clientProperties, mechanism, response, Constants::LOCALE);
+        Frame startOkFrame;
+        Framer::makeMethodFrame(
+            &startOkFrame, channel, Method(ConnectionMethod(startOkMethod)));
+        d_replayFrame.pushOutbound(
+            bsl::make_shared<SerializedFrame>(startOkFrame));
+    }
+
+    void expectHeaderAndStartFrames(
+        const rmqt::FieldTable& clientProperties =
+            generateDefaultClientProperties("test-connection"),
+        const bsl::vector<bsl::string>& mechanisms = defaultSASLMechanisms())
+    {
+        expectHeader();
+        expectStartFrame(mechanisms);
+        expectStartOkFrame(clientProperties,
+                           Constants::AUTHENTICATION_MECHANISM,
+                           bsl::string("\0guest\0guest", 12));
     }
 
     void expectOpenFrame()
@@ -733,6 +771,102 @@ TEST_F(ConnectionTests, HandshakeDoesNotLogCredentials)
     const bsl::string logged = logStream.str();
     EXPECT_THAT(logged, HasSubstr("response:<REDACTED>"));
     EXPECT_THAT(logged, Not(HasSubstr(bsl::string("\0guest\0guest", 12))));
+
+    EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+    expectShutdownCalls();
+}
+
+TEST_F(ConnectionTests, StartOkNotSentWhenMechanismUnsupported)
+{
+    // The broker offers only EXTERNAL, but our credentials are PLAIN, so no
+    // Start-ok may reach the wire. ReplayFrame::writeFrame asserts when the
+    // client writes a frame which was not queued as the next outbound one,
+    // so queueing nothing after the Start frame proves the PLAIN response is
+    // never transmitted.
+    expectHeader();
+
+    bsl::vector<bsl::string> mechanisms;
+    mechanisms.push_back("EXTERNAL");
+    expectStartFrame(mechanisms);
+
+    bsl::string errorText;
+    int errorCode = 0;
+    const rmqt::ErrorCallback recorder =
+        bdlf::BindUtil::bind(&recordError, &errorText, &errorCode, _1, _2);
+
+    EXPECT_CALL(*d_retryHandler, errorCallback())
+        .Times(1)
+        .WillOnce(ReturnRef(recorder));
+
+    resetExpectations();
+
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Reject the mechanism, disconnect, then reconnect successfully
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        expectShutdownCalls();
+    }
+
+    // 2. Process shutdown
+    d_eventLoop.run();
+
+    // The application is told why, rather than only seeing a silent retry
+    EXPECT_THAT(errorCode, Eq(Constants::NOT_IMPLEMENTED));
+    EXPECT_THAT(errorText, HasSubstr("PLAIN"));
+    EXPECT_THAT(errorText, HasSubstr("EXTERNAL"));
+}
+
+TEST_F(ConnectionTests, StartOkSentWhenMechanismAdvertisedAmongOthers)
+{
+    // PLAIN is offered, just not first in the list.
+    bsl::vector<bsl::string> mechanisms;
+    mechanisms.push_back("AMQPLAIN");
+    mechanisms.push_back("PLAIN");
+    mechanisms.push_back("EXTERNAL");
+
+    expectHeaderAndStartFrames(
+        generateDefaultClientProperties("test-connection"), mechanisms);
+    expectTuneFrames();
+    expectOpenFrames();
+    EXPECT_CALL(d_callbacks, onConnect(true));
+
+    bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+    d_eventLoop.run();
+
+    EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+    expectShutdownCalls();
+}
+
+TEST_F(ConnectionTests, StartOkUsesCredentialsMechanism)
+{
+    // The advertised mechanism must come from rmqt::Credentials, not from
+    // the hardcoded Constants::AUTHENTICATION_MECHANISM.
+    d_credentials =
+        bsl::make_shared<CustomCredentials>("MYMECH", "opaque-response");
+
+    expectHeader();
+
+    bsl::vector<bsl::string> mechanisms;
+    mechanisms.push_back("PLAIN");
+    mechanisms.push_back("MYMECH");
+    expectStartFrame(mechanisms);
+
+    expectStartOkFrame(generateDefaultClientProperties("test-connection"),
+                       "MYMECH",
+                       "opaque-response");
+    expectTuneFrames();
+    expectOpenFrames();
+    EXPECT_CALL(d_callbacks, onConnect(true));
+
+    bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+    d_eventLoop.run();
 
     EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
     expectShutdownCalls();
