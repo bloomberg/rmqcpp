@@ -152,7 +152,8 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
     void ready();
 
     // Callback for writes
-    static void onCloseOkWritten(const bsl::weak_ptr<Channel>& weakSelf);
+    static void onCloseOkWritten(const bsl::weak_ptr<Channel>& weakSelf,
+                                 size_t closeOkLifetimeId);
 
     void writeMessage(const rmqamqp::Message& message, State newState);
 

@@ -156,7 +156,8 @@ class Channel::ChannelMethodProcessor {
             d_channel.writeMessage(
                 closeOk,
                 bdlf::BindUtil::bind(&Channel::onCloseOkWritten,
-                                     d_channel.weak_from_this()));
+                                     d_channel.weak_from_this(),
+                                     d_channel.lifetimeId()));
         }
 
         if (closeMethod.classId() || closeMethod.methodId()) {
@@ -315,7 +316,11 @@ Channel::updateTopology(const rmqt::TopologyUpdate& topologyUpdate)
 {
     rmqt::Future<>::Pair futurePair = rmqt::Future<>::make();
     d_updateQueue.push(bsl::make_pair(topologyUpdate, futurePair.first));
-    if (!d_topologyTransformer.first || d_topologyTransformer.first->isDone()) {
+
+    const bool isChannelOpen = d_state == READY || d_state == AWAITING_REPLY;
+
+    if (isChannelOpen && (!d_topologyTransformer.first ||
+                          d_topologyTransformer.first->isDone())) {
         sendNextUpdate();
     }
     return futurePair.second;
@@ -459,11 +464,19 @@ void Channel::processMessage(const rmqt::Message&)
     BALL_LOG_ERROR << "Throwing Content Away";
 }
 
-void Channel::onCloseOkWritten(const bsl::weak_ptr<Channel>& weakSelf)
+void Channel::onCloseOkWritten(const bsl::weak_ptr<Channel>& weakSelf,
+                               size_t closeOkLifetimeId)
 {
     bsl::shared_ptr<Channel> self = weakSelf.lock();
     if (!self) {
         BALL_LOG_TRACE << "Close-Ok write completed after channel destroyed";
+        return;
+    }
+
+    if (self->lifetimeId() != closeOkLifetimeId) {
+        BALL_LOG_INFO << "Ignoring Close-Ok written in channel lifetime "
+                      << closeOkLifetimeId << ", current lifetime is "
+                      << self->lifetimeId();
         return;
     }
 
