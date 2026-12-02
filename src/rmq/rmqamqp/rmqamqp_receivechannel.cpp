@@ -1137,11 +1137,38 @@ void ReceiveChannel::sendAckOrNack(const rmqamqpt::BasicMethod& basicMethod,
                                    uint64_t deliveryTag,
                                    bool multiple)
 {
+    const bsl::weak_ptr<ReceiveChannel> weakSelf =
+        bsl::static_pointer_cast<ReceiveChannel>(weak_from_this().lock());
+
     writeMessage(Message(rmqamqpt::Method(basicMethod)),
-                 bdlf::BindUtil::bind(&ReceiveChannel::removeMessagesFromStore,
-                                      this,
+                 bdlf::BindUtil::bind(&ReceiveChannel::onAckOrNackWritten,
+                                      weakSelf,
+                                      lifetimeId(),
                                       deliveryTag,
                                       multiple));
+}
+
+void ReceiveChannel::onAckOrNackWritten(
+    const bsl::weak_ptr<ReceiveChannel>& weakSelf,
+    size_t ackLifetimeId,
+    uint64_t deliveryTag,
+    bool multiple)
+{
+    bsl::shared_ptr<ReceiveChannel> self = weakSelf.lock();
+    if (!self) {
+        BALL_LOG_TRACE << "Ack/nack write completed after channel destroyed";
+        return;
+    }
+
+    if (self->lifetimeId() != ackLifetimeId) {
+        BALL_LOG_DEBUG << "Ignoring ack/nack written in channel lifetime "
+                       << ackLifetimeId << ", current lifetime is "
+                       << self->lifetimeId()
+                       << ". Delivery tag: " << deliveryTag;
+        return;
+    }
+
+    self->removeMessagesFromStore(deliveryTag, multiple);
 }
 
 void ReceiveChannel::processFailures()

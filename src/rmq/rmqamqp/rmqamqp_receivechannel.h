@@ -165,6 +165,11 @@ class ReceiveChannel : public Channel {
     void sendAckOrNack(const rmqamqpt::BasicMethod& basicMethod,
                        uint64_t deliveryTag,
                        bool multiple);
+    static void
+    onAckOrNackWritten(const bsl::weak_ptr<ReceiveChannel>& weakSelf,
+                       size_t ackLifetimeId,
+                       uint64_t deliveryTag,
+                       bool multiple);
 
     const char* channelType() const BSLS_KEYWORD_OVERRIDE;
 

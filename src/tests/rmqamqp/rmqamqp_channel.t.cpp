@@ -227,6 +227,17 @@ TEST_F(ChannelTests, GracefulCloseOnClosedChannelNeverReopens)
     mockChannel->open();
 }
 
+TEST_F(ChannelTests, GracefulCloseOnClosedChannelCleansUpOnNextReset)
+{
+    bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(d_topology);
+
+    EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
+
+    mockChannel->gracefulClose();
+
+    EXPECT_THAT(mockChannel->reset(), Eq(rmqamqp::Channel::CLEANUP));
+}
+
 TEST_F(ChannelTests, GracefulCloseWhileClosingCleansUpOnCloseOk)
 {
     bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(d_topology);
@@ -885,6 +896,46 @@ TEST_F(ChannelTests, topologyUpdateHandledOnDisconnect)
                     rmqamqpt::QueueMethod(queueBindOkMethod)))),
                 Eq(rmqamqp::Channel::KEEP));
 
+    EXPECT_TRUE(future.tryResult());
+}
+
+TEST_F(ChannelTests, topologyUpdateWaitsForOpen)
+{
+    rmqt::Topology emptyTopology;
+    bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(emptyTopology);
+
+    bsl::shared_ptr<rmqt::Exchange> exchangePtr =
+        bsl::make_shared<rmqt::Exchange>("exchange");
+    bsl::shared_ptr<rmqt::Queue> queuePtr =
+        bsl::make_shared<rmqt::Queue>("queue");
+    bsl::shared_ptr<rmqt::QueueBinding> queueBindingPtr =
+        bsl::make_shared<rmqt::QueueBinding>(exchangePtr, queuePtr, "bindKey");
+    rmqt::TopologyUpdate topologyUpdate;
+    topologyUpdate.updates.push_back(
+        rmqt::TopologyUpdate::SupportedUpdate(queueBindingPtr));
+
+    EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
+    rmqt::Future<> future = mockChannel->updateTopology(topologyUpdate);
+
+    ensureChannelOpen(mockChannel);
+
+    rmqt::FieldTable args;
+    rmqamqpt::QueueBind queueBind("queue", "exchange", "bindKey", false, args);
+    EXPECT_CALL(
+        d_callback,
+        onAsyncWrite(::testing::Pointee(MessageEq(rmqamqp::Message(
+                         rmqamqpt::Method(rmqamqpt::QueueMethod(queueBind))))),
+                     _));
+
+    rmqamqpt::ChannelOpenOk openOkMethod;
+    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
+                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
+                Eq(rmqamqp::Channel::KEEP));
+
+    rmqamqpt::QueueBindOk queueBindOkMethod;
+    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
+                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
+                Eq(rmqamqp::Channel::KEEP));
     EXPECT_TRUE(future.tryResult());
 }
 
