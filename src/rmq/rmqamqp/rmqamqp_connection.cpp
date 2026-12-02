@@ -919,6 +919,31 @@ void Connection::processNextFrame(const rmqamqpt::Frame& frame)
 {
     d_heartbeatManager->notifyMessageReceived();
 
+    if (frame.channel() == 0) {
+        // Channel 0 only carries connection methods and heartbeats. Reject
+        // anything else before the framer, which would buffer a content
+        // frame against channel 0 the same as any other id.
+        if (frame.type() != rmqamqpt::Constants::METHOD &&
+            frame.type() != rmqamqpt::Constants::HEARTBEAT) {
+            if (!isClosingState(d_state)) {
+                connectionException(
+                    rmqamqpt::Constants::UNEXPECTED_FRAME,
+                    "Received unexpected frame channel=" +
+                        bsl::to_string(frame.channel()) + " frameType=" +
+                        bsl::to_string(static_cast<int>(frame.type())));
+            }
+            return;
+        }
+    }
+    else if (!d_channels.hasChannel(frame.channel())) {
+        if (!isClosingState(d_state)) {
+            connectionException(rmqamqpt::Constants::CHANNEL_ERROR,
+                                "Received frame on unknown channel: " +
+                                    bsl::to_string(frame.channel()));
+        }
+        return;
+    }
+
     uint16_t channel = 0;
     Message received;
     const Framer::ReturnCode rc =
