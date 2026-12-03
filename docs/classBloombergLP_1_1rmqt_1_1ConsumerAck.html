@@ -84,8 +84,6 @@ Public Types</h2></td></tr>
 , <a class="el" href="classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255ac4c5c7efddeb4fb10750661b6d485611">REJECT_REQUEUE_FALSE</a> = 3
 , <br />
 &#160;&#160;<a class="el" href="classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255a2bd0ca1679f5e50291cfef09d7bcc2a5">REJECT_REQUEUE_TRUE</a> = 4
-, <a class="el" href="classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255af12e309d57207cb10eaded95050acc56">REJECT</a> = NACK_REQUEUE_FALSE
-, <a class="el" href="classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255ab3e8dd719160aec6817801e63664cc91">REQUEUE</a> = NACK_REQUEUE_TRUE
 <br />
  }</td></tr>
 <tr class="separator:a3d7a2a3cc90552b6915d593c7c768255"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -137,10 +135,6 @@ Static Public Member Functions</h2></td></tr>
 <tr><td class="fieldname"><a id="a3d7a2a3cc90552b6915d593c7c768255ac4c5c7efddeb4fb10750661b6d485611" name="a3d7a2a3cc90552b6915d593c7c768255ac4c5c7efddeb4fb10750661b6d485611"></a>REJECT_REQUEUE_FALSE&#160;</td><td class="fielddoc"><p ><code>basic.reject</code> with requeue=false </p>
 </td></tr>
 <tr><td class="fieldname"><a id="a3d7a2a3cc90552b6915d593c7c768255a2bd0ca1679f5e50291cfef09d7bcc2a5" name="a3d7a2a3cc90552b6915d593c7c768255a2bd0ca1679f5e50291cfef09d7bcc2a5"></a>REJECT_REQUEUE_TRUE&#160;</td><td class="fielddoc"><p ><code>basic.reject</code> with requeue=true </p>
-</td></tr>
-<tr><td class="fieldname"><a id="a3d7a2a3cc90552b6915d593c7c768255af12e309d57207cb10eaded95050acc56" name="a3d7a2a3cc90552b6915d593c7c768255af12e309d57207cb10eaded95050acc56"></a>REJECT&#160;</td><td class="fielddoc"><dl class="deprecated"><dt><b><a class="el" href="deprecated.html#_deprecated000004">Deprecated:</a></b></dt><dd>Use <code>NACK_REQUEUE_FALSE</code>. This name predates support for <code>basic.reject</code> and is misleading: it sends <code>basic.nack</code>, so the delivery is not counted as a failed attempt. </dd></dl>
-</td></tr>
-<tr><td class="fieldname"><a id="a3d7a2a3cc90552b6915d593c7c768255ab3e8dd719160aec6817801e63664cc91" name="a3d7a2a3cc90552b6915d593c7c768255ab3e8dd719160aec6817801e63664cc91"></a>REQUEUE&#160;</td><td class="fielddoc"><dl class="deprecated"><dt><b><a class="el" href="deprecated.html#_deprecated000005">Deprecated:</a></b></dt><dd>Use <code>NACK_REQUEUE_TRUE</code>. This name predates support for <code>basic.reject</code>. </dd></dl>
 </td></tr>
 </table>
 
@@ -199,7 +193,7 @@ Static Public Member Functions</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
-<p >RETURN <code>true</code> if <code>type</code> sends <code>basic.reject</code> rather than <code>basic.nack</code>. Note this is <code>false</code> for the deprecated <code>REJECT</code>, which sends <code>basic.nack</code>. </p>
+<p >RETURN <code>true</code> if <code>type</code> sends <code>basic.reject</code> rather than <code>basic.nack</code>. </p>
 
 </div>
 </div>
