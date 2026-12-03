@@ -17,14 +17,8 @@
 
 #include <rmqt_envelope.h>
 
-#include <bslmf_assert.h>
-
 namespace BloombergLP {
 namespace rmqt {
-
-// Until REJECT and REQUEUE can be retired
-BSLMF_ASSERT(ConsumerAck::REJECT == ConsumerAck::NACK_REQUEUE_FALSE);
-BSLMF_ASSERT(ConsumerAck::REQUEUE == ConsumerAck::NACK_REQUEUE_TRUE);
 
 ConsumerAck::ConsumerAck(const Envelope& envelope, Type type)
 : d_envelope(envelope)
