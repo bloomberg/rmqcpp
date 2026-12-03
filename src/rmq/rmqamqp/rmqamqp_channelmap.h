@@ -66,6 +66,11 @@ class ChannelMap {
     /// Call `open` on every channel stored in the container
     void openAll();
 
+    /// Returns true if `channelId` has a channel associated with it.
+    /// `assignId` reserves an id before there is a channel for it, so a
+    /// reserved id returns false until `associateChannel` fills it in.
+    bool hasChannel(uint16_t channelId) const;
+
     /// Call `processReceived` on the channel associated with `channelId`
     /// Returns false if there is no channel associated with that id
     bool processReceived(uint16_t channelId, const rmqamqp::Message& message);

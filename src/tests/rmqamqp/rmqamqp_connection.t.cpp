@@ -708,6 +708,64 @@ class ConnectionTests : public ::testing::Test {
         }
     }
 
+    /// Queue an inbound content header announcing `bodySize` body bytes.
+    /// No body frames follow it, so the content stays incomplete.
+    void expectInboundContentHeader(uint16_t channel, size_t bodySize)
+    {
+        const rmqt::Message message(
+            bsl::make_shared<bsl::vector<uint8_t> >(bodySize, 0));
+
+        d_replayFrame.pushInbound(bsl::make_shared<SerializedFrame>(
+            Framer::makeContentHeaderFrame(message, channel)));
+    }
+
+    /// Queue an inbound content body frame of `bodySize` bytes
+    void expectInboundContentBody(uint16_t channel, size_t bodySize)
+    {
+        const bsl::vector<uint8_t> payload(bodySize, 0);
+
+        d_replayFrame.pushInbound(bsl::make_shared<SerializedFrame>(
+            Framer::makeContentBodyFrame(&payload[0],
+                                         Frame::calculateFrameSize(bodySize),
+                                         bodySize,
+                                         channel)));
+    }
+
+    /// Queue an inbound empty frame carrying a type the protocol does not
+    /// define. Built by hand because the Framer only emits valid types.
+    void expectInboundUndefinedFrameType(uint16_t channel)
+    {
+        const uint8_t undefinedType = 7;
+
+        bsl::vector<uint8_t> raw;
+        raw.push_back(undefinedType);
+        raw.push_back(static_cast<uint8_t>(channel >> 8));
+        raw.push_back(static_cast<uint8_t>(channel & 0xFF));
+        raw.push_back(0); // payload length, four octets
+        raw.push_back(0);
+        raw.push_back(0);
+        raw.push_back(0);
+        raw.push_back(Constants::FRAME_END);
+
+        ASSERT_THAT(raw.size(), Eq(Frame::frameOverhead()));
+
+        d_replayFrame.pushInbound(
+            bsl::make_shared<SerializedFrame>(&raw[0], raw.size()));
+    }
+
+    /// Queue the outbound Connection.Close the client is expected to send
+    /// when it rejects a frame
+    void expectConnectionCloseFrame(Constants::AMQPReplyCode replyCode,
+                                    const bsl::string& replyText)
+    {
+        ConnectionClose closeMethod(replyCode, replyText);
+        Frame closeFrame;
+        Framer::makeMethodFrame(
+            &closeFrame, 0, Method(ConnectionMethod(closeMethod)));
+        d_replayFrame.pushOutbound(
+            bsl::make_shared<SerializedFrame>(closeFrame));
+    }
+
     bsl::shared_ptr<rmqamqp::Connection>
     createAndStartConnection(const bsl::string& name = "test-connection")
     {
@@ -1297,6 +1355,175 @@ TEST_F(ConnectionTests, AddSendChannelWhenConnected)
     }
 
     // 2. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ContentHeaderOnUnknownChannelClosesConnection)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // No channel has been created, so channel 1 is unknown. The header
+        // must be rejected before the framer buffers anything for it.
+        expectInboundContentHeader(1, 64 * 1024 * 1024);
+
+        expectConnectionCloseFrame(Constants::CHANNEL_ERROR,
+                                   "Received frame on unknown channel: 1");
+        expectCloseOkFrame(false);
+
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 2. Reject the frame, close and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 3. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ContentHeaderOnChannelZeroClosesConnection)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // Channel 0 is exempt from the unknown channel check, so content
+        // frames must be rejected on their own account
+        expectInboundContentHeader(0, 64 * 1024 * 1024);
+
+        expectConnectionCloseFrame(
+            Constants::UNEXPECTED_FRAME,
+            "Received unexpected frame channel=0 frameType=2");
+        expectCloseOkFrame(false);
+
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 2. Reject the frame, close and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 3. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, FramesFollowingARejectionAreDiscarded)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // A broker sends body frames straight after a content header, so the
+        // rejection has to cope with more frames arriving on the same unknown
+        // channel. Only the header may close the connection. The body which
+        // follows is discarded while the close is in flight.
+        expectInboundContentHeader(1, 4096);
+        expectConnectionCloseFrame(Constants::CHANNEL_ERROR,
+                                   "Received frame on unknown channel: 1");
+        expectInboundContentBody(1, 4096);
+
+        feedNextFrame();
+
+        // 2. Reject the header, which writes the close and feeds the body
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(conn->state(),
+                    Eq(rmqamqp::Connection::CONNECTION_CLOSE_SENT_RECONNECT));
+
+        expectCloseOkFrame(false);
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 3. Accept close-ok and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 4. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, UndefinedFrameTypeOnChannelZeroClosesConnection)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // Only method and heartbeat frames belong on channel 0, so a type
+        // the protocol does not define is rejected the same way content is
+        expectInboundUndefinedFrameType(0);
+
+        expectConnectionCloseFrame(
+            Constants::UNEXPECTED_FRAME,
+            "Received unexpected frame channel=0 frameType=7");
+        expectCloseOkFrame(false);
+
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 2. Reject the frame, close and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 3. Process shutdown
     d_eventLoop.run();
 }
 

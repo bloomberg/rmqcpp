@@ -107,6 +107,72 @@ TEST(ChannelMap, OpenCall)
     map.openAll();
 }
 
+TEST(ChannelMap, HasChannelUnknownId)
+{
+    rmqamqp::ChannelMap map;
+
+    EXPECT_FALSE(map.hasChannel(1));
+}
+
+TEST(ChannelMap, HasChannelReservedIdIsNotAssociated)
+{
+    rmqamqp::ChannelMap map;
+
+    EXPECT_THAT(map.assignId(), Eq(1));
+
+    // assignId reserves the id, but no channel has been associated yet
+    EXPECT_FALSE(map.hasChannel(1));
+}
+
+TEST(ChannelMap, HasChannelAssociatedId)
+{
+    rmqamqp::ChannelMap map;
+    EXPECT_THAT(map.assignId(), Eq(1));
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> channel =
+        bsl::make_shared<rmqtestutil::MockSendChannel>();
+    map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
+
+    EXPECT_TRUE(map.hasChannel(1));
+    EXPECT_FALSE(map.hasChannel(2));
+}
+
+TEST(ChannelMap, HasChannelAfterRemove)
+{
+    rmqamqp::ChannelMap map;
+    EXPECT_THAT(map.assignId(), Eq(1));
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> channel =
+        bsl::make_shared<rmqtestutil::MockSendChannel>();
+    map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
+
+    map.removeChannel(1);
+
+    EXPECT_FALSE(map.hasChannel(1));
+}
+
+TEST(ChannelMap, HasChannelAgreesWithProcessReceived)
+{
+    rmqamqp::ChannelMap map;
+    rmqamqp::Message msg;
+
+    // Unknown, reserved and removed ids must all be rejected by both
+    EXPECT_FALSE(map.hasChannel(1));
+    EXPECT_FALSE(map.processReceived(1, msg));
+
+    EXPECT_THAT(map.assignId(), Eq(1));
+    EXPECT_FALSE(map.hasChannel(1));
+    EXPECT_FALSE(map.processReceived(1, msg));
+
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> channel =
+        bsl::make_shared<rmqtestutil::MockSendChannel>();
+    map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
+
+    EXPECT_CALL(*channel, processReceived(_))
+        .WillOnce(Return(rmqamqp::Channel::KEEP));
+
+    EXPECT_TRUE(map.hasChannel(1));
+    EXPECT_TRUE(map.processReceived(1, msg));
+}
+
 TEST(ChannelMap, ProcessReceivedWithChannel)
 {
     rmqamqp::ChannelMap map;

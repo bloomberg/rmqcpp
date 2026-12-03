@@ -152,6 +152,13 @@ void ChannelMap::resumeReceiveChannels(const bool respectHostHealth)
     }
 }
 
+bool ChannelMap::hasChannel(uint16_t channelId) const
+{
+    ChannelPtrMap::const_iterator it = d_channels.find(channelId);
+
+    return it != d_channels.end() && it->second;
+}
+
 bool ChannelMap::processReceived(uint16_t channelId,
                                  const rmqamqp::Message& message)
 {
