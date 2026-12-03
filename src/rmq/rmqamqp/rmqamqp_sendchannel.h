@@ -49,7 +49,8 @@ class SendChannel : public Channel {
                 const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
                 const bsl::string& vhost,
                 const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-                const HungChannelCallback& connErrorCb);
+                const HungChannelCallback& connErrorCb,
+                const PermanentlyClosedCallback& onPermanentlyClosed);
 
     virtual ~SendChannel();
 

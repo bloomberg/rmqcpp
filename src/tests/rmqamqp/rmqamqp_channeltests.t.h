@@ -66,6 +66,7 @@ class Callback {
                  const rmqio::Connection::SuccessWriteCallback&) = 0;
     virtual void onNewMessage(const rmqt::Message&)              = 0;
     virtual void onHungTimerCallback()                           = 0;
+    virtual void onPermanentlyClosed(const rmqamqp::Channel&)    = 0;
 };
 
 class MockCallback : public Callback {
@@ -76,6 +77,7 @@ class MockCallback : public Callback {
     MOCK_METHOD1(onNewMessage, void(const rmqt::Message&));
 
     MOCK_METHOD0(onHungTimerCallback, void());
+    MOCK_METHOD1(onPermanentlyClosed, void(const rmqamqp::Channel&));
 };
 
 using namespace bdlf::PlaceHolders;

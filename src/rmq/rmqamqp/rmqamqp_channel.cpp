@@ -32,6 +32,7 @@
 #include <ball_log.h>
 #include <bdlf_bind.h>
 #include <bdlt_currenttime.h>
+#include <bsls_assert.h>
 
 #include <bsl_memory.h>
 #include <bsl_string.h>
@@ -63,7 +64,8 @@ Channel::Channel(const rmqt::Topology& topology,
                  const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
                  const bsl::string& vhost,
                  const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-                 const HungChannelCallback& connErrorCb)
+                 const HungChannelCallback& connErrorCb,
+                 const PermanentlyClosedCallback& onPermanentlyClosed)
 : d_vhostName(vhost)
 , d_flow(true)
 , d_metricPublisher(metricPublisher)
@@ -82,21 +84,21 @@ Channel::Channel(const rmqt::Topology& topology,
 , d_declareTopologyStartTime()
 , d_readyMade()
 , d_connErrorCb(connErrorCb)
+, d_onPermanentlyClosed(onPermanentlyClosed)
 {
+    BSLS_ASSERT(d_onPermanentlyClosed);
 }
 
 class Channel::ChannelMethodProcessor {
     Channel& d_channel;
 
   public:
-    typedef Channel::CleanupIndicator ResultType;
-
     ChannelMethodProcessor(Channel& channel)
     : d_channel(channel)
     {
     }
 
-    ResultType operator()(const rmqamqpt::ChannelOpenOk&) const
+    void operator()(const rmqamqpt::ChannelOpenOk&) const
     {
         d_channel.d_hungProgressTimer->reset(
             bsls::TimeInterval(k_HUNG_CHANNEL_TIMER_SEC));
@@ -110,15 +112,14 @@ class Channel::ChannelMethodProcessor {
                             "Unexpected frame",
                             rmqamqpt::ChannelMethod::CLASS_ID,
                             rmqamqpt::ChannelOpenOk::METHOD_ID);
-            return KEEP;
+            return;
         }
 
         d_channel.updateState(DECLARING_TOPOLOGY);
         d_channel.declareTopology();
-        return KEEP;
     }
 
-    ResultType operator()(const rmqamqpt::ChannelFlow& channelFlow) const
+    void operator()(const rmqamqpt::ChannelFlow& channelFlow) const
     {
         if (channelFlow.activeFlow()) {
             BALL_LOG_INFO << "Received Channel.Flow(true)";
@@ -137,10 +138,9 @@ class Channel::ChannelMethodProcessor {
                     rmqamqpt::ChannelMethod(rmqamqpt::ChannelFlowOk(false)))),
                 &noopWriteHandler);
         }
-        return KEEP;
     }
 
-    ResultType operator()(const rmqamqpt::ChannelClose& closeMethod) const
+    void operator()(const rmqamqpt::ChannelClose& closeMethod) const
     {
         BALL_LOG_INFO << "Received ChannelClose from server: " << closeMethod;
 
@@ -165,16 +165,14 @@ class Channel::ChannelMethodProcessor {
                 "Channel error " + closeMethod.replyText(),
                 closeMethod.replyCode());
         }
-
-        return KEEP;
     }
 
-    ResultType operator()(const rmqamqpt::ChannelCloseOk&) const
+    void operator()(const rmqamqpt::ChannelCloseOk&) const
     {
         if (d_channel.d_state == CHANNEL_OPEN_SENT) {
             BALL_LOG_INFO << "Ignoring channel CLOSE-OK from before the "
                              "channel was reopened";
-            return KEEP;
+            return;
         }
 
         if (d_channel.d_state != CHANNEL_CLOSE_SENT) {
@@ -183,24 +181,22 @@ class Channel::ChannelMethodProcessor {
         }
 
         if (d_channel.d_permanentlyClosing) {
-            return CLEANUP;
+            d_channel.notifyPermanentlyClosed();
+            return;
         }
 
         d_channel.reset(true);
-        return KEEP;
     }
 
     template <typename T>
-    ResultType operator()(const T& method) const
+    void operator()(const T& method) const
     {
         BALL_LOG_ERROR << "Unhandled Channel Method: " << method;
-        return KEEP;
     }
 
-    ResultType operator()(const BloombergLP::bslmf::Nil) const
+    void operator()(const BloombergLP::bslmf::Nil) const
     {
         BALL_LOG_ERROR << "This should never happen";
-        return KEEP;
     }
 };
 
@@ -398,12 +394,11 @@ void Channel::processConfirmMethod(const rmqamqpt::ConfirmMethod& confirm)
     BALL_LOG_ERROR << "Received unexpected confirm method: " << confirm;
 }
 
-Channel::CleanupIndicator
-Channel::processReceived(const rmqamqp::Message& message)
+void Channel::processReceived(const rmqamqp::Message& message)
 {
     if (d_state == CLOSED) {
         BALL_LOG_ERROR << "Received frame when channel is closed";
-        return KEEP;
+        return;
     }
 
     if (d_state == CHANNEL_CLOSE_SENT &&
@@ -413,7 +408,7 @@ Channel::processReceived(const rmqamqp::Message& message)
                                rmqamqpt::ChannelCloseOk>(message)) {
         BALL_LOG_DEBUG << "Discarding frame received after sending "
                           "Channel.Close";
-        return KEEP;
+        return;
     }
 
     if (message.is<rmqamqpt::Method>()) {
@@ -422,7 +417,7 @@ Channel::processReceived(const rmqamqp::Message& message)
             case rmqamqpt::ChannelMethod::CLASS_ID: {
                 ChannelMethodProcessor channelMethodHandler(*this);
 
-                return method.the<rmqamqpt::ChannelMethod>().apply(
+                method.the<rmqamqpt::ChannelMethod>().apply(
                     channelMethodHandler);
                 break; // GCC warning
             }
@@ -455,8 +450,6 @@ Channel::processReceived(const rmqamqp::Message& message)
         BALL_LOG_ERROR << "Unable to process Message Type: "
                        << message.typeIndex();
     }
-
-    return KEEP;
 }
 
 void Channel::processMessage(const rmqt::Message&)
@@ -484,7 +477,7 @@ void Channel::onCloseOkWritten(const bsl::weak_ptr<Channel>& weakSelf,
     self->reset(startRetry);
 }
 
-Channel::CleanupIndicator Channel::reset(bool startRetry)
+void Channel::reset(bool startRetry)
 {
     updateState(CLOSED);
 
@@ -498,7 +491,9 @@ Channel::CleanupIndicator Channel::reset(bool startRetry)
     d_metricPublisher->publishCounter(
         "channel_disconnected", 1, getVHostAndChannelTags());
 
-    return d_permanentlyClosing ? CLEANUP : KEEP;
+    if (d_permanentlyClosing) {
+        notifyPermanentlyClosed();
+    }
 }
 
 void Channel::retry(const bsl::weak_ptr<Channel>& weakSelf,
@@ -579,11 +574,24 @@ void Channel::gracefulClose()
 {
     d_permanentlyClosing = true;
 
-    if (d_state == CLOSED || d_state == CHANNEL_CLOSE_SENT) {
+    if (d_state == CLOSED) {
+        notifyPermanentlyClosed();
+        return;
+    }
+
+    if (d_state == CHANNEL_CLOSE_SENT) {
         return;
     }
 
     close(rmqamqpt::Constants::REPLY_SUCCESS, "Closing Channel");
+}
+
+void Channel::notifyPermanentlyClosed()
+{
+    BSLS_ASSERT(d_onPermanentlyClosed);
+    PermanentlyClosedCallback onPermanentlyClosed;
+    onPermanentlyClosed.swap(d_onPermanentlyClosed);
+    onPermanentlyClosed(*this);
 }
 
 void Channel::close(rmqamqpt::Constants::AMQPReplyCode replyCode,

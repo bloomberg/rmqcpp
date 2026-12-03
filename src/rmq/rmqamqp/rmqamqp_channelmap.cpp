@@ -17,8 +17,6 @@
 
 #include <ball_log.h>
 
-#include <bsl_vector.h>
-
 namespace BloombergLP {
 namespace rmqamqp {
 
@@ -74,12 +72,24 @@ void ChannelMap::removeChannel(uint16_t channelId)
     BALL_LOG_DEBUG << "Cleaned up channel " << channelId;
 }
 
+void ChannelMap::removeChannelIfAssociated(uint16_t channelId,
+                                           const Channel& channel)
+{
+    ChannelPtrMap::const_iterator it = d_channels.find(channelId);
+
+    if (it == d_channels.end() || it->second.get() != &channel) {
+        return;
+    }
+
+    removeChannel(channelId);
+}
+
 void ChannelMap::resetAll()
 {
-    bsl::vector<uint16_t> cleanupIds;
+    const ChannelPtrMap channels = d_channels;
 
-    for (ChannelPtrMap::iterator it = d_channels.begin();
-         it != d_channels.end();
+    for (ChannelPtrMap::const_iterator it = channels.begin();
+         it != channels.end();
          ++it) {
 
         if (!it->second) {
@@ -87,15 +97,7 @@ void ChannelMap::resetAll()
         }
 
         BALL_LOG_INFO << "Closing channel " << it->first;
-        if (it->second->reset() == Channel::CLEANUP) {
-            cleanupIds.push_back(it->first);
-        }
-    }
-
-    for (bsl::vector<uint16_t>::const_iterator it = cleanupIds.begin();
-         it != cleanupIds.end();
-         ++it) {
-        removeChannel(*it);
+        it->second->reset();
     }
 }
 
@@ -169,12 +171,7 @@ bool ChannelMap::processReceived(uint16_t channelId,
     }
 
     const bsl::shared_ptr<Channel> channel = it->second;
-    Channel::CleanupIndicator cleanupInd   = channel->processReceived(message);
-
-    if (cleanupInd == Channel::CLEANUP) {
-        // invalidates iterator
-        removeChannel(channelId);
-    }
+    channel->processReceived(message);
 
     return true;
 }

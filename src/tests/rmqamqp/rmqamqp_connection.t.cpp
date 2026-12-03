@@ -287,19 +287,20 @@ class MockChannelFactory : public rmqamqp::ChannelFactory {
     {
     }
 
-    MOCK_METHOD9(createReceiveChannel,
-                 bsl::shared_ptr<ReceiveChannel>(
-                     const rmqt::Topology&,
-                     const Channel::AsyncWriteCallback&,
-                     const bsl::shared_ptr<rmqio::RetryHandler>&,
-                     const bsl::shared_ptr<rmqp::MetricPublisher>&,
-                     const rmqt::ConsumerConfig&,
-                     const bsl::string&,
-                     const bsl::shared_ptr<rmqt::ConsumerAckQueue>&,
-                     const bsl::shared_ptr<rmqio::Timer>&,
-                     const Channel::HungChannelCallback&));
+    MOCK_METHOD10(createReceiveChannel,
+                  bsl::shared_ptr<ReceiveChannel>(
+                      const rmqt::Topology&,
+                      const Channel::AsyncWriteCallback&,
+                      const bsl::shared_ptr<rmqio::RetryHandler>&,
+                      const bsl::shared_ptr<rmqp::MetricPublisher>&,
+                      const rmqt::ConsumerConfig&,
+                      const bsl::string&,
+                      const bsl::shared_ptr<rmqt::ConsumerAckQueue>&,
+                      const bsl::shared_ptr<rmqio::Timer>&,
+                      const Channel::HungChannelCallback&,
+                      const Channel::PermanentlyClosedCallback&));
 
-    MOCK_METHOD8(createSendChannel,
+    MOCK_METHOD9(createSendChannel,
                  bsl::shared_ptr<SendChannel>(
                      const rmqt::Topology&,
                      const bsl::shared_ptr<rmqt::Exchange>&,
@@ -308,7 +309,8 @@ class MockChannelFactory : public rmqamqp::ChannelFactory {
                      const bsl::shared_ptr<rmqp::MetricPublisher>&,
                      const bsl::string&,
                      const bsl::shared_ptr<rmqio::Timer>&,
-                     const Channel::HungChannelCallback&));
+                     const Channel::HungChannelCallback&,
+                     const Channel::PermanentlyClosedCallback&));
 
     bool d_mockReceiveChannelCreated;
     bool d_mockSendChannelCreated;
@@ -328,6 +330,24 @@ ACTION_P(ReceiveChannelCreated, channelFactory)
 ACTION_P(SendChannelCreated, channelFactory)
 {
     (channelFactory.get())->d_mockSendChannelCreated = true;
+}
+
+ACTION(CreateSendChannelWithClosedCallback)
+{
+    return bsl::make_shared<NiceMock<MockSendChannel> >(
+        bsl::make_shared<MockRetryHandler>(),
+        bsl::make_shared<MockTimerFactory>(),
+        arg8);
+}
+
+ACTION(CreateReceiveChannelWithClosedCallback)
+{
+    return bsl::make_shared<NiceMock<MockReceiveChannel> >(
+        arg6,
+        bsl::make_shared<MockRetryHandler>(),
+        bsl::make_shared<MockTimerFactory>(),
+        arg4,
+        arg9);
 }
 
 ACTION_P(DefaultAsyncWrite, mockConnectptr)
@@ -656,12 +676,10 @@ class ConnectionTests : public ::testing::Test {
     {
         EXPECT_CALL(*d_heartbeat, stop()).RetiresOnSaturation();
         if (d_channelFactory->d_mockReceiveChannelCreated) {
-            EXPECT_CALL(*d_receiveChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_receiveChannel, reset(false));
         }
         if (d_channelFactory->d_mockSendChannelCreated) {
-            EXPECT_CALL(*d_sendChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_sendChannel, reset(false));
         }
     }
 
@@ -669,12 +687,10 @@ class ConnectionTests : public ::testing::Test {
     {
         EXPECT_CALL(*d_heartbeat, stop());
         if (d_channelFactory->d_mockReceiveChannelCreated) {
-            EXPECT_CALL(*d_receiveChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_receiveChannel, reset(false));
         }
         if (d_channelFactory->d_mockSendChannelCreated) {
-            EXPECT_CALL(*d_sendChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_sendChannel, reset(false));
         }
 
         // Retry the connection because received unexpected frame
@@ -780,7 +796,7 @@ class ConnectionTests : public ::testing::Test {
     createOpenSendChannel(const bsl::shared_ptr<rmqamqp::Connection>& conn)
     {
         EXPECT_CALL(*d_channelFactory,
-                    createSendChannel(_, _, _, _, _, _, _, _))
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(SendChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_sendChannel)));
         EXPECT_CALL(*d_sendChannel, open());
@@ -1304,7 +1320,7 @@ TEST_F(ConnectionTests, AddReceiveChannelWhenConnected)
         EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
 
         EXPECT_CALL(*d_channelFactory,
-                    createReceiveChannel(_, _, _, _, _, _, _, _, _))
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(ReceiveChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_receiveChannel)));
 
@@ -1340,7 +1356,7 @@ TEST_F(ConnectionTests, AddSendChannelWhenConnected)
         EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
 
         EXPECT_CALL(*d_channelFactory,
-                    createSendChannel(_, _, _, _, _, _, _, _))
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(SendChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_sendChannel)));
 
@@ -1541,7 +1557,7 @@ TEST_F(ConnectionTests, DisconnectTriggersChannelReset)
         EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
 
         EXPECT_CALL(*d_channelFactory,
-                    createReceiveChannel(_, _, _, _, _, _, _, _, _))
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(ReceiveChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_receiveChannel)));
 
@@ -1593,8 +1609,7 @@ TEST_F(ConnectionTests, ChannelsResetOnceWhenCloseSent)
         bsl::shared_ptr<rmqamqp::SendChannel> channel =
             createOpenSendChannel(conn);
 
-        EXPECT_CALL(*d_sendChannel, reset(false))
-            .WillOnce(Return(rmqamqp::Channel::KEEP));
+        EXPECT_CALL(*d_sendChannel, reset(false));
 
         expectCloseFrame(false);
         conn->close(&noopCloseHandler);
@@ -1617,8 +1632,7 @@ TEST_F(ConnectionTests, ChannelsResetOnceWhenCloseSent)
         EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
         Mock::VerifyAndClearExpectations(d_sendChannel.get());
 
-        EXPECT_CALL(*d_sendChannel, reset(false))
-            .WillRepeatedly(Return(rmqamqp::Channel::KEEP));
+        EXPECT_CALL(*d_sendChannel, reset(false)).Times(AnyNumber());
     }
 
     d_eventLoop.run();
@@ -1638,8 +1652,7 @@ TEST_F(ConnectionTests, ChannelFramesDiscardedAfterCloseSent)
         const uint16_t channelId =
             conn->channelMap().getSendChannels().begin()->first;
 
-        EXPECT_CALL(*d_sendChannel, reset(false))
-            .WillRepeatedly(Return(rmqamqp::Channel::KEEP));
+        EXPECT_CALL(*d_sendChannel, reset(false)).Times(AnyNumber());
         EXPECT_CALL(*d_sendChannel, processReceived(_)).Times(0);
 
         expectCloseFrame(false);
@@ -1664,6 +1677,65 @@ TEST_F(ConnectionTests, ChannelFramesDiscardedAfterCloseSent)
     d_eventLoop.run();
 }
 
+TEST_F(ConnectionTests, ClosedSendChannelRemovedOnGracefulClose)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_CALL(*d_channelFactory,
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
+            .WillOnce(CreateSendChannelWithClosedCallback());
+
+        bsl::shared_ptr<rmqamqp::SendChannel> channel = conn->createSendChannel(
+            rmqt::Topology(),
+            bsl::make_shared<rmqt::Exchange>("exchange"),
+            d_retryHandlerChannel);
+
+        channel->gracefulClose();
+
+        EXPECT_THAT(conn->channelMap().getSendChannels(), IsEmpty());
+
+        EXPECT_CALL(*d_heartbeat, stop()).RetiresOnSaturation();
+    }
+
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ClosedReceiveChannelRemovedOnGracefulClose)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_CALL(*d_channelFactory,
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
+            .WillOnce(CreateReceiveChannelWithClosedCallback());
+
+        rmqt::ConsumerConfig consumerConfig(
+            rmqt::ConsumerConfig::generateConsumerTag(), 5);
+        bsl::shared_ptr<rmqamqp::ReceiveChannel> channel =
+            conn->createReceiveChannel(rmqt::Topology(),
+                                       d_retryHandlerChannel,
+                                       consumerConfig,
+                                       d_ackQueue);
+
+        channel->rmqamqp::Channel::gracefulClose();
+
+        EXPECT_THAT(conn->channelMap().getReceiveChannels(), IsEmpty());
+
+        EXPECT_CALL(*d_heartbeat, stop()).RetiresOnSaturation();
+    }
+
+    d_eventLoop.run();
+}
+
 TEST_F(ConnectionTests, handleAsyncWriteMessageSuccess)
 {
     expectFirstHandshakeFrames();
@@ -1679,7 +1751,7 @@ TEST_F(ConnectionTests, handleAsyncWriteMessageSuccess)
 
         rmqamqp::Channel::AsyncWriteCallback writeMsg;
         EXPECT_CALL(*d_channelFactory,
-                    createSendChannel(_, _, _, _, _, _, _, _))
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(SaveArg<2>(&writeMsg),
                             SendChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_sendChannel)));
@@ -1728,7 +1800,7 @@ TEST_F(ConnectionTests, handleAsyncWriteMessageFail)
 
         rmqamqp::Channel::AsyncWriteCallback writeMsg;
         EXPECT_CALL(*d_channelFactory,
-                    createSendChannel(_, _, _, _, _, _, _, _))
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(SaveArg<2>(&writeMsg),
                             SendChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_sendChannel)));
@@ -1749,9 +1821,7 @@ TEST_F(ConnectionTests, handleAsyncWriteMessageFail)
         EXPECT_CALL(d_callbacks, onWriteCompleteCb(_)).Times(0);
         EXPECT_THAT(d_replayFrame.getLength(), Ne(0));
         EXPECT_CALL(*d_heartbeat, stop()).Times(2);
-        EXPECT_CALL(*d_sendChannel, reset(false))
-            .Times(2)
-            .WillRepeatedly(Return(rmqamqp::Channel::KEEP));
+        EXPECT_CALL(*d_sendChannel, reset(false)).Times(2);
         EXPECT_CALL(*d_retryHandler, retry(_));
         writeMsg(msgPtr, d_onWriteCompleteCb);
 
@@ -1953,7 +2023,7 @@ TEST_F(ConnectionTests, PublishReconnectTimeMetric)
         d_eventLoop.restart();
 
         EXPECT_CALL(*d_channelFactory,
-                    createReceiveChannel(_, _, _, _, _, _, _, _, _))
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(ReceiveChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_receiveChannel)));
 
@@ -2009,12 +2079,10 @@ TEST_F(ConnectionTests, NoRetryIfDead)
 
         EXPECT_CALL(*d_heartbeat, stop()).Times(2);
         if (d_channelFactory->d_mockReceiveChannelCreated) {
-            EXPECT_CALL(*d_receiveChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_receiveChannel, reset(false));
         }
         if (d_channelFactory->d_mockSendChannelCreated) {
-            EXPECT_CALL(*d_sendChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_sendChannel, reset(false));
         }
 
         // Retry the connection because received unexpected frame

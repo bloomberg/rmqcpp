@@ -81,6 +81,7 @@ class ReceiveChannel : public Channel {
         const bsl::shared_ptr<rmqt::ConsumerAckQueue>& ackQueue,
         const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
         const HungChannelCallback& connErrorCb,
+        const PermanentlyClosedCallback& onPermanentlyClosed,
         const bool channelPausedOnOpen);
 
     const rmqt::ConsumerConfig& consumerConfig() const;

@@ -55,6 +55,7 @@ void dummyHungTimerCallback(rmqio::Timer::InterruptReason reason)
 }
 
 void noopHungCallback() {}
+void noopPermanentlyClosedCallback(const rmqamqp::Channel&) {}
 } // namespace
 
 class Callback {
@@ -65,6 +66,8 @@ class Callback {
                  const rmqio::Connection::SuccessWriteCallback&) = 0;
 
     virtual void onHungTimerCallback() = 0;
+
+    virtual void onPermanentlyClosed(const rmqamqp::Channel&) = 0;
 };
 
 class MockCallback : public Callback {
@@ -74,6 +77,8 @@ class MockCallback : public Callback {
                       const rmqio::Connection::SuccessWriteCallback&));
 
     MOCK_METHOD0(onHungTimerCallback, void());
+
+    MOCK_METHOD1(onPermanentlyClosed, void(const rmqamqp::Channel&));
 };
 
 class ChannelTestImpl : public rmqamqp::Channel {
@@ -85,7 +90,9 @@ class ChannelTestImpl : public rmqamqp::Channel {
         const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
         const bsl::shared_ptr<rmqtestutil::MockTimerFactory>& timerFactory,
         const rmqamqp::Channel::HungChannelCallback& connErrorCb =
-            &noopHungCallback)
+            &noopHungCallback,
+        const rmqamqp::Channel::PermanentlyClosedCallback& onPermanentlyClosed =
+            &noopPermanentlyClosedCallback)
     : rmqamqp::Channel(
           topology,
           onAsyncWrite,
@@ -93,7 +100,8 @@ class ChannelTestImpl : public rmqamqp::Channel {
           metricPublisher,
           TEST_VHOST,
           timerFactory->createWithCallback(&dummyHungTimerCallback),
-          connErrorCb)
+          connErrorCb,
+          onPermanentlyClosed)
     , d_timerFactory(timerFactory)
     {
     }
@@ -145,16 +153,21 @@ class ChannelTests : public ::testing::Test {
         d_topology.queues.push_back(bsl::make_shared<rmqt::Queue>("test"));
         d_vhostTag.push_back(bsl::pair<bsl::string, bsl::string>(
             rmqamqp::Metrics::VHOST_TAG, TEST_VHOST));
+
+        EXPECT_CALL(d_callback, onPermanentlyClosed(_)).Times(0);
     }
 
     bsl::shared_ptr<ChannelTestImpl> makeChannel(const rmqt::Topology& topology)
     {
-        return bsl::make_shared<ChannelTestImpl>(topology,
-                                                 d_onAsyncWrite,
-                                                 d_retryHandler,
-                                                 d_metricPublisher,
-                                                 d_timerFactory,
-                                                 d_connErrorCb);
+        return bsl::make_shared<ChannelTestImpl>(
+            topology,
+            d_onAsyncWrite,
+            d_retryHandler,
+            d_metricPublisher,
+            d_timerFactory,
+            d_connErrorCb,
+            bdlf::BindUtil::bind(
+                &Callback::onPermanentlyClosed, &d_callback, _1));
     }
 
     bsl::shared_ptr<ChannelTestImpl>
@@ -222,23 +235,34 @@ TEST_F(ChannelTests, GracefulCloseOnClosedChannelNeverReopens)
     bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(d_topology);
 
     EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
 
     mockChannel->gracefulClose();
     mockChannel->open();
 }
 
-TEST_F(ChannelTests, GracefulCloseOnClosedChannelCleansUpOnNextReset)
+TEST_F(ChannelTests, GracefulCloseOnClosedChannelNotifiesClosed)
 {
-    bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(d_topology);
+    bsl::shared_ptr<ChannelTestImpl> channel = makeChannel(d_topology);
 
     EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
 
-    mockChannel->gracefulClose();
-
-    EXPECT_THAT(mockChannel->reset(), Eq(rmqamqp::Channel::CLEANUP));
+    channel->gracefulClose();
 }
 
-TEST_F(ChannelTests, GracefulCloseWhileClosingCleansUpOnCloseOk)
+TEST_F(ChannelTests, GracefulCloseOnOpenChannelAwaitsCloseOk)
+{
+    bsl::shared_ptr<ChannelTestImpl> channel = makeOpeningChannel(d_topology);
+    channel->setState(rmqamqp::Channel::READY);
+
+    EXPECT_CALL(d_callback, onAsyncWrite(_, _));
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_)).Times(0);
+
+    channel->gracefulClose();
+}
+
+TEST_F(ChannelTests, GracefulCloseWhileClosingNotifiesClosedOnCloseOk)
 {
     bsl::shared_ptr<ChannelTestImpl> mockChannel = makeChannel(d_topology);
     mockChannel->setState(rmqamqp::Channel::CHANNEL_CLOSE_SENT);
@@ -247,13 +271,13 @@ TEST_F(ChannelTests, GracefulCloseWhileClosingCleansUpOnCloseOk)
 
     mockChannel->gracefulClose();
 
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
     rmqamqpt::ChannelCloseOk closeOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(closeOkMethod)))),
-                Eq(rmqamqp::Channel::CLEANUP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(closeOkMethod))));
 }
 
-TEST_F(ChannelTests, ResetDuringGracefulCloseReturnsCleanup)
+TEST_F(ChannelTests, ResetDuringGracefulCloseNotifiesClosed)
 {
     bsl::shared_ptr<ChannelTestImpl> mockChannel =
         makeOpeningChannel(d_topology);
@@ -262,10 +286,11 @@ TEST_F(ChannelTests, ResetDuringGracefulCloseReturnsCleanup)
     EXPECT_CALL(d_callback, onAsyncWrite(_, _));
     mockChannel->gracefulClose();
 
-    EXPECT_THAT(mockChannel->reset(), Eq(rmqamqp::Channel::CLEANUP));
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
+    mockChannel->reset();
 }
 
-TEST_F(ChannelTests, closingProcessCloseOkReturnsCleanup)
+TEST_F(ChannelTests, closingProcessCloseOkNotifiesClosed)
 {
     bsl::shared_ptr<ChannelTestImpl> mockChannel =
         makeOpeningChannel(d_topology);
@@ -283,10 +308,10 @@ TEST_F(ChannelTests, closingProcessCloseOkReturnsCleanup)
 
     mockChannel->gracefulClose();
 
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
     rmqamqpt::ChannelCloseOk closeOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(closeOkMethod)))),
-                Eq(rmqamqp::Channel::CLEANUP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(closeOkMethod))));
 }
 
 TEST_F(ChannelTests, ReceiveCloseMethodReOpens)
@@ -328,9 +353,8 @@ TEST_F(ChannelTests, ReceiveCloseMethodReOpens)
 
     rmqamqpt::ChannelClose closeMethod(rmqamqpt::Constants::REPLY_SUCCESS,
                                        "Closing Channel");
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(closeMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(closeMethod))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::CHANNEL_OPEN_SENT));
 }
@@ -358,7 +382,7 @@ TEST_F(ChannelTests, ServerCloseRetriesOnceWithWritesInFlight)
     closeOkWritten();
 }
 
-TEST_F(ChannelTests, ServerCloseCrossingGracefulCloseCleansUpOnCloseOk)
+TEST_F(ChannelTests, ServerCloseCrossingGracefulCloseNotifiesClosedOnCloseOk)
 {
     bsl::shared_ptr<ChannelTestImpl> mockChannel =
         makeOpeningChannel(d_topology);
@@ -377,9 +401,9 @@ TEST_F(ChannelTests, ServerCloseCrossingGracefulCloseCleansUpOnCloseOk)
         rmqamqpt::Method(rmqamqpt::ChannelMethod(rmqamqpt::ChannelClose(
             rmqamqpt::Constants::REPLY_SUCCESS, "Closing Channel")))));
 
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::ChannelMethod(rmqamqpt::ChannelCloseOk())))),
-                Eq(rmqamqp::Channel::CLEANUP));
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(rmqamqpt::ChannelCloseOk()))));
 }
 
 TEST_F(ChannelTests, ServerCloseCrossingOurCloseReopensOnlyAfterCloseOk)
@@ -410,9 +434,8 @@ TEST_F(ChannelTests, ReceiveOpenOkMethod)
 
     rmqamqpt::ChannelOpenOk openOkMethod;
 
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 }
@@ -436,9 +459,8 @@ TEST_F(ChannelTests, QueueDeclare)
                                  MessageEq(rmqamqp::Message(rmqamqpt::Method(
                                      rmqamqpt::QueueMethod(queueDeclare))))),
                              _));
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 }
 
 TEST_F(ChannelTests, QueueDeclareOk)
@@ -476,22 +498,19 @@ TEST_F(ChannelTests, QueueDeclareOk)
                                      rmqamqpt::QueueMethod(queueDeclare2))))),
                              _));
 
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     // Expect that receiving the first Queue.DeclareOk sends leaves the state in
     // DECLARING_TOPOLOGY
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::QueueMethod(declareOk1)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(
+        rmqamqp::Message(rmqamqpt::Method(rmqamqpt::QueueMethod(declareOk1))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::DECLARING_TOPOLOGY));
 
     // Expect that receiving the second Queue.DeclareOk moves the state to READY
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::QueueMethod(declareOk2)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(
+        rmqamqp::Message(rmqamqpt::Method(rmqamqpt::QueueMethod(declareOk2))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 }
@@ -536,9 +555,8 @@ TEST_F(ChannelTests, ResetWillTriggerTopologyDeclare)
                              _));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::DECLARING_TOPOLOGY));
 
     EXPECT_CALL(
@@ -562,15 +580,13 @@ TEST_F(ChannelTests, ResetWillTriggerTopologyDeclare)
                                  MessageEq(rmqamqp::Message(rmqamqpt::Method(
                                      rmqamqpt::QueueMethod(queueDeclare))))),
                              _));
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::DECLARING_TOPOLOGY));
 
     rmqamqpt::QueueDeclareOk declareOk("test-queue", 0, 0);
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::QueueMethod(declareOk)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(
+        rmqamqp::Message(rmqamqpt::Method(rmqamqpt::QueueMethod(declareOk))));
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 }
 
@@ -587,9 +603,8 @@ TEST_F(ChannelTests, EmptyTopologyProgresses)
                 publishCounter(bsl::string("channel_ready"), _, d_vhostTag));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 }
@@ -614,16 +629,14 @@ TEST_F(ChannelTests, ExchangeDeclareOk)
                      _));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::DECLARING_TOPOLOGY));
 
     rmqamqpt::ExchangeDeclareOk declareOk;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ExchangeMethod(declareOk)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ExchangeMethod(declareOk))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 }
@@ -640,9 +653,8 @@ TEST_F(ChannelTests, PublishTopologyDeclareTimeMetric)
         publishSummary(bsl::string("topology_declare_time"), _, d_vhostTag));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 }
@@ -673,9 +685,8 @@ TEST_F(ChannelTests, waitForReady)
         publishSummary(bsl::string("topology_declare_time"), _, d_vhostTag));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     EXPECT_TRUE(ready.tryResult());
 }
@@ -694,9 +705,8 @@ TEST_F(ChannelTests, waitForReady2x)
         publishSummary(bsl::string("topology_declare_time"), _, d_vhostTag));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     EXPECT_TRUE(ready.tryResult());
     EXPECT_TRUE(ready2.tryResult());
@@ -758,9 +768,8 @@ TEST_F(ChannelTests, singleTopologyUpdate)
     rmqt::Future<> future = mockChannel->updateTopology(topologyUpdate);
 
     rmqamqpt::QueueBindOk queueBindOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
 
     EXPECT_TRUE(future.tryResult());
 }
@@ -829,14 +838,12 @@ TEST_F(ChannelTests, doubleTopologyUpdate)
     rmqt::Future<> future2 = mockChannel->updateTopology(topologyUpdate);
 
     rmqamqpt::QueueBindOk queueBindOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
     EXPECT_TRUE(future1.tryResult());
     EXPECT_FALSE(future2.tryResult());
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
     EXPECT_TRUE(future2.tryResult());
 }
 
@@ -883,18 +890,16 @@ TEST_F(ChannelTests, topologyUpdateHandledOnDisconnect)
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::CHANNEL_OPEN_SENT));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 
     EXPECT_FALSE(future.tryResult());
 
     rmqamqpt::QueueBindOk queueBindOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
 
     EXPECT_TRUE(future.tryResult());
 }
@@ -928,14 +933,12 @@ TEST_F(ChannelTests, topologyUpdateWaitsForOpen)
                      _));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
 
     rmqamqpt::QueueBindOk queueBindOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
     EXPECT_TRUE(future.tryResult());
 }
 
@@ -967,9 +970,8 @@ TEST_F(ChannelTests, subsequentTopologyUpdateFails)
     rmqt::Future<> future = mockChannel->updateTopology(topologyUpdate);
 
     rmqamqpt::QueueBindOk queueBindOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
     EXPECT_TRUE(future.tryResult());
 
     rmqamqpt::QueueBind queueBind2(
@@ -1005,19 +1007,16 @@ TEST_F(ChannelTests, subsequentTopologyUpdateFails)
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::CHANNEL_OPEN_SENT));
 
     rmqamqpt::ChannelOpenOk openOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(openOkMethod))));
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::DECLARING_TOPOLOGY));
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
     EXPECT_THAT(mockChannel->state(), Eq(rmqamqp::Channel::READY));
 
     EXPECT_FALSE(future.tryResult());
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
     EXPECT_TRUE(future.tryResult());
 }
 
@@ -1049,9 +1048,8 @@ TEST_F(ChannelTests, topologyUpdatedInAwaitingReplyState)
     rmqt::Future<> future = mockChannel->updateTopology(topologyUpdate);
 
     rmqamqpt::QueueBindOk queueBindOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
 
     EXPECT_TRUE(future.tryResult());
 }
@@ -1097,15 +1095,13 @@ TEST_F(ChannelTests, sendBindAndUnbind)
     rmqt::Future<> future2 = mockChannel->updateTopology(topologyUpdate2);
 
     rmqamqpt::QueueBindOk queueBindOkMethod;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-                    rmqamqpt::QueueMethod(queueBindOkMethod)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueBindOkMethod))));
     EXPECT_TRUE(future1.tryResult());
     EXPECT_FALSE(future2.tryResult());
     rmqamqpt::QueueUnbindOk queueUnbindOk;
-    EXPECT_THAT(mockChannel->processReceived(rmqamqp::Message(
-                    rmqamqpt::Method(rmqamqpt::QueueMethod(queueUnbindOk)))),
-                Eq(rmqamqp::Channel::KEEP));
+    mockChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::QueueMethod(queueUnbindOk))));
     EXPECT_TRUE(future2.tryResult());
 }
 

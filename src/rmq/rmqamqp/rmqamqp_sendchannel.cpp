@@ -78,14 +78,16 @@ SendChannel::SendChannel(
     const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
     const bsl::string& vhost,
     const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-    const HungChannelCallback& connErrorCb)
+    const HungChannelCallback& connErrorCb,
+    const PermanentlyClosedCallback& onPermanentlyClosed)
 : Channel(topology,
           messageSender,
           retryHandler,
           metricPublisher,
           vhost,
           hungProgressTimer,
-          connErrorCb)
+          connErrorCb,
+          onPermanentlyClosed)
 , d_messageStore()
 , d_confirmCallback()
 , d_pendingMessages()

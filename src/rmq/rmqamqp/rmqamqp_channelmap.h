@@ -60,6 +60,8 @@ class ChannelMap {
     /// Removes `channelId` from the container
     void removeChannel(uint16_t channelId);
 
+    void removeChannelIfAssociated(uint16_t channelId, const Channel& channel);
+
     /// Call `reset` on every channel stored in the container
     void resetAll();
 

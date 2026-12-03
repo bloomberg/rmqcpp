@@ -58,13 +58,13 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
         CLOSED
     };
 
-    enum CleanupIndicator { KEEP, CLEANUP };
-
     typedef bsl::function<void(const bsl::shared_ptr<rmqamqp::Message>&,
                                const rmqio::Connection::SuccessWriteCallback&)>
         AsyncWriteCallback;
 
     typedef bsl::function<void()> HungChannelCallback;
+
+    typedef bsl::function<void(const Channel&)> PermanentlyClosedCallback;
 
     typedef bsl::function<void(const rmqt::Result<>&)>
         TopologyUpdateConfirmCallback;
@@ -77,12 +77,7 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
     virtual void open();
 
     /// Resets the channel and begin channel retry process if startRetry = true
-    ///
-    /// @return KEEP if this channel object should be kept around, and
-    ///         open() called again when reconnected.
-    /// @return CLEANUP if the channel was permanently shutting down as this
-    ///         reset happened.
-    virtual CleanupIndicator reset(bool startRetry = false);
+    virtual void reset(bool startRetry = false);
 
     /// Begins the process of closing this channel
     virtual void close(rmqamqpt::Constants::AMQPReplyCode replyCode,
@@ -93,14 +88,7 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
                            rmqamqpt::Constants::NO_METHOD);
 
     /// Process a message intended for this channel id
-    ///
-    /// @return KEEP if this channel object should be kept around. This will be
-    ///         the case most of the time.
-    /// @return CLEANUP if this channel has now permanently closed, and can be
-    ///         cleaned up. This will happen after the broker confirms a channel
-    ///         closure with CLOSE-OK. Once CLEANUP is returned, the connection
-    ///         can remove this channel & reuse it for another channel object.
-    virtual CleanupIndicator processReceived(const rmqamqp::Message& message);
+    virtual void processReceived(const rmqamqp::Message& message);
 
     /// Closes the channel permanently
     virtual void gracefulClose();
@@ -135,7 +123,8 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
             const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
             const bsl::string& vhost,
             const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-            const HungChannelCallback& connErrorCb);
+            const HungChannelCallback& connErrorCb,
+            const PermanentlyClosedCallback& onPermanentlyClosed);
 
     virtual void processBasicMethod(const rmqamqpt::BasicMethod&) = 0;
     virtual void processConfirmMethod(const rmqamqpt::ConfirmMethod&);
@@ -192,11 +181,12 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
     bsls::TimeInterval d_declareTopologyStartTime;
     bsl::optional<rmqt::Future<>::Maker> d_readyMade;
     HungChannelCallback d_connErrorCb;
+    PermanentlyClosedCallback d_onPermanentlyClosed;
 
     Channel(const Channel&) BSLS_KEYWORD_DELETED;
     Channel& operator=(const Channel&) BSLS_KEYWORD_DELETED;
 
-    CleanupIndicator processChannelMethod(const rmqamqpt::ChannelMethod&);
+    void notifyPermanentlyClosed();
 
     void processTopologyMethod(const rmqamqpt::Method&);
 

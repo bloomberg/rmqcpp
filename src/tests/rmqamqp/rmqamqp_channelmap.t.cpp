@@ -30,6 +30,13 @@
 using namespace BloombergLP;
 using namespace ::testing;
 
+namespace {
+ACTION_P3(RemoveFromMap, map, channelId, channel)
+{
+    map->removeChannelIfAssociated(channelId, *channel);
+}
+} // namespace
+
 TEST(ChannelMap, GetAvailableIdWhenEmpty)
 {
     rmqamqp::ChannelMap map;
@@ -66,8 +73,7 @@ TEST(ChannelMap, ResetCallPlusRemoveDoesNotCall)
 
     map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
 
-    EXPECT_CALL(*channel, reset(false))
-        .WillOnce(Return(rmqamqp::Channel::KEEP));
+    EXPECT_CALL(*channel, reset(false));
     map.resetAll();
 
     map.removeChannel(1);
@@ -76,21 +82,25 @@ TEST(ChannelMap, ResetCallPlusRemoveDoesNotCall)
     map.resetAll();
 }
 
-TEST(ChannelMap, ResetCleanup)
+TEST(ChannelMap, ResetAllToleratesRemoval)
 {
     rmqamqp::ChannelMap map;
     EXPECT_THAT(map.assignId(), Eq(1));
-    bsl::shared_ptr<rmqtestutil::MockSendChannel> channel =
+    EXPECT_THAT(map.assignId(), Eq(2));
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> first =
         bsl::make_shared<rmqtestutil::MockSendChannel>();
-    map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> second =
+        bsl::make_shared<rmqtestutil::MockSendChannel>();
+    map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(first));
+    map.associateChannel(2, bsl::shared_ptr<rmqamqp::SendChannel>(second));
 
-    EXPECT_THAT(channel.use_count(), Gt(1));
-
-    EXPECT_CALL(*channel, reset(_)).WillOnce(Return(rmqamqp::Channel::CLEANUP));
+    EXPECT_CALL(*first, reset(_)).WillOnce(RemoveFromMap(&map, 1, first.get()));
+    EXPECT_CALL(*second, reset(_))
+        .WillOnce(RemoveFromMap(&map, 2, second.get()));
 
     map.resetAll();
 
-    EXPECT_THAT(channel.use_count(), Eq(1));
+    EXPECT_THAT(map.getSendChannels(), IsEmpty());
 }
 
 TEST(ChannelMap, OpenCall)
@@ -166,8 +176,7 @@ TEST(ChannelMap, HasChannelAgreesWithProcessReceived)
         bsl::make_shared<rmqtestutil::MockSendChannel>();
     map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
 
-    EXPECT_CALL(*channel, processReceived(_))
-        .WillOnce(Return(rmqamqp::Channel::KEEP));
+    EXPECT_CALL(*channel, processReceived(_));
 
     EXPECT_TRUE(map.hasChannel(1));
     EXPECT_TRUE(map.processReceived(1, msg));
@@ -181,8 +190,7 @@ TEST(ChannelMap, ProcessReceivedWithChannel)
         bsl::make_shared<rmqtestutil::MockSendChannel>();
     map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
 
-    EXPECT_CALL(*channel, processReceived(_))
-        .WillOnce(Return(rmqamqp::Channel::KEEP));
+    EXPECT_CALL(*channel, processReceived(_));
 
     rmqamqp::Message msg;
     EXPECT_TRUE(map.processReceived(1, msg));
@@ -196,7 +204,7 @@ TEST(ChannelMap, ProcessReceivedWithStaleChannel)
     EXPECT_FALSE(map.processReceived(1, msg));
 }
 
-TEST(ChannelMap, ProcessReceivedCleanup)
+TEST(ChannelMap, ProcessReceivedToleratesRemoval)
 {
     rmqamqp::ChannelMap map;
     EXPECT_THAT(map.assignId(), Eq(1));
@@ -204,15 +212,12 @@ TEST(ChannelMap, ProcessReceivedCleanup)
         bsl::make_shared<rmqtestutil::MockSendChannel>();
     map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
 
-    EXPECT_THAT(channel.use_count(), Gt(1));
-
     EXPECT_CALL(*channel, processReceived(_))
-        .WillOnce(Return(rmqamqp::Channel::CLEANUP));
+        .WillOnce(RemoveFromMap(&map, 1, channel.get()));
 
     rmqamqp::Message msg;
     EXPECT_TRUE(map.processReceived(1, msg));
-
-    EXPECT_THAT(channel.use_count(), Eq(1));
+    EXPECT_THAT(map.getSendChannels(), IsEmpty());
 }
 
 TEST(ChannelMap, RemoveChannel)
@@ -235,6 +240,37 @@ TEST(ChannelMap, RemoveStaleChannelDoesNothing)
     rmqamqp::ChannelMap map;
 
     map.removeChannel(1);
+}
+
+TEST(ChannelMap, RemoveChannelIfAssociated)
+{
+    rmqamqp::ChannelMap map;
+    EXPECT_THAT(map.assignId(), Eq(1));
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> channel =
+        bsl::make_shared<rmqtestutil::MockSendChannel>();
+    map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(channel));
+
+    map.removeChannelIfAssociated(1, *channel);
+
+    EXPECT_THAT(map.getSendChannels(), IsEmpty());
+    EXPECT_THAT(map.assignId(), Eq(1));
+}
+
+TEST(ChannelMap, RemoveChannelIfAssociatedKeepsReusedId)
+{
+    rmqamqp::ChannelMap map;
+    EXPECT_THAT(map.assignId(), Eq(1));
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> current =
+        bsl::make_shared<rmqtestutil::MockSendChannel>();
+    bsl::shared_ptr<rmqtestutil::MockSendChannel> previous =
+        bsl::make_shared<rmqtestutil::MockSendChannel>();
+    map.associateChannel(1, bsl::shared_ptr<rmqamqp::SendChannel>(current));
+
+    map.removeChannelIfAssociated(1, *previous);
+
+    rmqamqp::ChannelMap::SendChannelMap expected;
+    expected[1] = current;
+    EXPECT_THAT(map.getSendChannels(), Eq(expected));
 }
 
 TEST(ChannelMap, GetSendChannels)
