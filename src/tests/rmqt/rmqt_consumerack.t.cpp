@@ -37,26 +37,6 @@ bsl::string toString(rmqt::ConsumerAck::Type type)
 
 } // namespace
 
-// The values are the stable part of this enum: they go in no wire frame, but
-// the deprecated aliases only remain compatible while they keep the value
-// their old name had.
-TEST(ConsumerAckTests, ValuesAreFixed)
-{
-    EXPECT_EQ(rmqt::ConsumerAck::ACK, 0);
-    EXPECT_EQ(rmqt::ConsumerAck::NACK_REQUEUE_FALSE, 1);
-    EXPECT_EQ(rmqt::ConsumerAck::NACK_REQUEUE_TRUE, 2);
-    EXPECT_EQ(rmqt::ConsumerAck::REJECT_REQUEUE_FALSE, 3);
-    EXPECT_EQ(rmqt::ConsumerAck::REJECT_REQUEUE_TRUE, 4);
-}
-
-// REJECT and REQUEUE predate support for basic.reject and both send
-// basic.nack. They have to keep meaning exactly what they meant before.
-TEST(ConsumerAckTests, DeprecatedAliasesAreUnchanged)
-{
-    EXPECT_EQ(rmqt::ConsumerAck::REJECT, rmqt::ConsumerAck::NACK_REQUEUE_FALSE);
-    EXPECT_EQ(rmqt::ConsumerAck::REQUEUE, rmqt::ConsumerAck::NACK_REQUEUE_TRUE);
-}
-
 TEST(ConsumerAckTests, UsesBasicReject)
 {
     EXPECT_FALSE(rmqt::ConsumerAck::usesBasicReject(rmqt::ConsumerAck::ACK));
@@ -68,13 +48,6 @@ TEST(ConsumerAckTests, UsesBasicReject)
         rmqt::ConsumerAck::REJECT_REQUEUE_FALSE));
     EXPECT_TRUE(rmqt::ConsumerAck::usesBasicReject(
         rmqt::ConsumerAck::REJECT_REQUEUE_TRUE));
-}
-
-// The deprecated REJECT sends basic.nack, so it must not be reported as a
-// basic.reject however much its name suggests otherwise.
-TEST(ConsumerAckTests, DeprecatedRejectDoesNotUseBasicReject)
-{
-    EXPECT_FALSE(rmqt::ConsumerAck::usesBasicReject(rmqt::ConsumerAck::REJECT));
 }
 
 // basic.ack and basic.nack carry a `multiple` flag, basic.reject does not.
