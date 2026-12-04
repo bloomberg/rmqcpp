@@ -104,6 +104,10 @@ int main(int argc, char** argv)
             std::cerr << "Failed to send message: " << message.guid()
                       << " because an identical GUID is already outstanding\n";
         }
+        else if (sendResult == rmqp::Producer::MESSAGE_TOO_LARGE) {
+            std::cerr << "Failed to send message: " << message.guid()
+                      << " because it exceeds the maximum content body size\n";
+        }
         else {
             std::cerr << "Unknown send failure for message: " << message.guid()
                       << "\n";
