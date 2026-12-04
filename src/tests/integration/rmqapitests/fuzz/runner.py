@@ -26,6 +26,9 @@ from itertools import chain
 from amqp_imposter.control.client import AmqpImposter, Transcript, pb
 
 IMMEDIATE_RETRY = os.environ.get("RMQAPITESTS_IMMEDIATE_RETRY") == "1"
+MAX_CONTENT_BODY_SIZE = int(
+    os.environ.get("RMQAPITESTS_MAX_CONTENT_BODY_SIZE", str(128 * 1024 * 1024))
+)
 
 SEED_OFFSET = int(os.environ.get("FUZZ_SEED_OFFSET", "0"))
 SEEDS = range(SEED_OFFSET, SEED_OFFSET + int(os.environ.get("FUZZ_SEED_COUNT", "1000")))

@@ -16,6 +16,7 @@
 // rmqamqp_receivechannel.cpp   -*-C++-*-
 #include <rmqamqp_receivechannel.h>
 
+#include <rmqamqp_framer.h>
 #include <rmqamqp_metrics.h>
 #include <rmqamqpt_basicconsume.h>
 #include <rmqamqpt_basicdeliver.h>
@@ -1022,6 +1023,41 @@ void ReceiveChannel::processMessage(const rmqt::Message& message)
             }
         }
     }
+}
+
+void ReceiveChannel::processOversizeMessage(const OversizeMessage& message)
+{
+    if (!d_nextMessage) {
+        BALL_LOG_ERROR << "Unexpected Content";
+        close(rmqamqpt::Constants::UNEXPECTED_FRAME, "Expected BasicDeliver");
+        return;
+    }
+
+    const uint64_t deliveryTag = d_nextMessage->deliveryTag();
+    if (!d_messageStore.insert(deliveryTag, rmqt::Message())) {
+        close(rmqamqpt::Constants::NOT_ALLOWED, "Duplicate DeliveryTag");
+        return;
+    }
+
+    BALL_LOG_ERROR << "Rejecting delivery " << deliveryTag
+                   << " without requeue on " << channelDebugName()
+                   << ": content body of size " << message.bodySize()
+                   << " exceeds the maximum of "
+                   << Framer::maxContentBodySize();
+    d_metricPublisher->publishCounter(
+        "oversized_messages_rejected", 1, getMetricTags());
+
+    bsl::vector<rmqt::ConsumerAck> acks(
+        1,
+        rmqt::ConsumerAck(rmqt::Envelope(deliveryTag,
+                                         lifetimeId(),
+                                         d_nextMessage->consumerTag(),
+                                         d_nextMessage->exchange(),
+                                         d_nextMessage->routingKey(),
+                                         d_nextMessage->redelivered()),
+                          rmqt::ConsumerAck::REJECT_REQUEUE_FALSE));
+    d_nextMessage.reset();
+    d_multipleAckHandler.process(acks);
 }
 
 void ReceiveChannel::failPendingResume(const bsl::string& reason)

@@ -19,6 +19,7 @@
 #include <rmqamqpt_constants.h>
 #include <rmqt_exchange.h>
 
+#include <bdlb_guidutil.h>
 #include <bdlt_currenttime.h>
 #include <bsls_assert.h>
 
@@ -235,16 +236,7 @@ void SendChannel::processMessage(const rmqt::Message& message)
     }
     else {
         MessageWithRoute storedMsg;
-        uint64_t deliveryTag;
-        if (!d_messageStore.lookup(message.guid(), &storedMsg, &deliveryTag)) {
-            close(rmqamqpt::Constants::NOT_ALLOWED, "Unknown returned message");
-        }
-        else {
-            d_returnedTagResponse.insert(bsl::make_pair(
-                deliveryTag,
-                rmqt::ConfirmResponse(d_basicReturn->replyCode(),
-                                      d_basicReturn->replyText())));
-
+        if (recordReturnedMessage(message.guid(), &storedMsg)) {
             BALL_LOG_WARN
                 << "Published message was returned by the broker. "
                    "It will not be queued or retried. Returned message: "
@@ -259,6 +251,47 @@ void SendChannel::processMessage(const rmqt::Message& message)
             d_basicReturn.reset();
         }
     }
+}
+
+void SendChannel::processOversizeMessage(const OversizeMessage& message)
+{
+    if (!d_basicReturn) {
+        BALL_LOG_ERROR << "Unexpected Content";
+        close(rmqamqpt::Constants::UNEXPECTED_FRAME, "Expected BasicReturn");
+        return;
+    }
+
+    bdlb::Guid guid;
+    MessageWithRoute storedMsg;
+    if (bdlb::GuidUtil::guidFromString(
+            &guid, message.properties().messageId.value_or("")) != 0) {
+        close(rmqamqpt::Constants::NOT_ALLOWED, "Unknown returned message");
+    }
+    else if (recordReturnedMessage(guid, &storedMsg)) {
+        BALL_LOG_WARN << "Published message was returned by the broker. "
+                         "It will not be queued or retried. The returned "
+                         "content exceeded the maximum body size and was "
+                         "discarded: "
+                      << message << " Stored message: " << storedMsg.message()
+                      << " Method basic.return: " << *d_basicReturn;
+        d_basicReturn.reset();
+    }
+}
+
+bool SendChannel::recordReturnedMessage(const bdlb::Guid& guid,
+                                        MessageWithRoute* storedMessage)
+{
+    uint64_t deliveryTag;
+    if (!d_messageStore.lookup(guid, storedMessage, &deliveryTag)) {
+        close(rmqamqpt::Constants::NOT_ALLOWED, "Unknown returned message");
+        return false;
+    }
+
+    d_returnedTagResponse.insert(
+        bsl::make_pair(deliveryTag,
+                       rmqt::ConfirmResponse(d_basicReturn->replyCode(),
+                                             d_basicReturn->replyText())));
+    return true;
 }
 
 void SendChannel::callbackMessages(

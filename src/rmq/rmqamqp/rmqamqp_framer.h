@@ -22,6 +22,7 @@
 #include <rmqamqpt_frame.h>
 #include <rmqamqpt_writer.h>
 
+#include <bsl_cstdint.h>
 #include <bsl_cstdlib.h>
 #include <bsl_memory.h>
 #include <bsl_unordered_map.h>
@@ -107,11 +108,18 @@ class Framer {
 
     static void encodeFrameEnd(rmqamqpt::Writer& output);
 
+    static uint64_t maxContentBodySize();
+
   private:
     typedef bsl::unordered_map<uint16_t, bsl::shared_ptr<ContentMaker> >
         ChannelContentMaker;
 
+    typedef bsl::unordered_map<uint16_t, uint64_t> ChannelDiscardRemaining;
+
+    bool isContentInProgress(uint16_t channel) const;
+
     ChannelContentMaker d_channelContentMakers;
+    ChannelDiscardRemaining d_channelDiscardRemaining;
     size_t d_maxFrameSize;
 }; // class Framer
 

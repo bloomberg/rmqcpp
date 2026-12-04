@@ -446,6 +446,9 @@ void Channel::processReceived(const rmqamqp::Message& message)
     else if (message.is<rmqt::Message>()) {
         processMessage(message.the<rmqt::Message>());
     }
+    else if (message.is<OversizeMessage>()) {
+        processOversizeMessage(message.the<OversizeMessage>());
+    }
     else {
         BALL_LOG_ERROR << "Unable to process Message Type: "
                        << message.typeIndex();
@@ -455,6 +458,11 @@ void Channel::processReceived(const rmqamqp::Message& message)
 void Channel::processMessage(const rmqt::Message&)
 {
     BALL_LOG_ERROR << "Throwing Content Away";
+}
+
+void Channel::processOversizeMessage(const OversizeMessage& message)
+{
+    BALL_LOG_ERROR << "Throwing oversize message away: " << message;
 }
 
 void Channel::onCloseOkWritten(const bsl::weak_ptr<Channel>& weakSelf,

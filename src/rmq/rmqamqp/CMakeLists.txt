@@ -15,6 +15,7 @@ add_library(rmqamqp OBJECT
     rmqamqp_messagewithroute.cpp
     rmqamqp_metrics.cpp
     rmqamqp_multipleackhandler.cpp
+    rmqamqp_oversizemessage.cpp
     rmqamqp_receivechannel.cpp
     rmqamqp_sendchannel.cpp
     rmqamqp_topologytransformer.cpp
@@ -29,6 +30,9 @@ target_link_libraries(rmqamqp PUBLIC
     rmqp
     rmqt
 )
+
+target_compile_definitions(rmqamqp PRIVATE
+    RMQCPP_MAX_CONTENT_BODY_SIZE=${RMQCPP_MAX_CONTENT_BODY_SIZE}ULL)
 
 if( "${CMAKE_CXX_COMPILER_ID}" STREQUAL "SunPro" )
     # _RWSTD_ALLOCATOR tells the solaris <memory> header to define a std::allocator

@@ -24,6 +24,8 @@
 #include <rmqt_confirmresponse.h>
 #include <rmqt_message.h>
 
+#include <bdlb_guid.h>
+
 #include <bsl_functional.h>
 #include <bsl_map.h>
 #include <bsl_memory.h>
@@ -82,6 +84,11 @@ class SendChannel : public Channel {
     void processConfirmMethod(const rmqamqpt::ConfirmMethod& confirm)
         BSLS_KEYWORD_OVERRIDE;
     void processMessage(const rmqt::Message& message) BSLS_KEYWORD_OVERRIDE;
+    void processOversizeMessage(const OversizeMessage& message)
+        BSLS_KEYWORD_OVERRIDE;
+
+    bool recordReturnedMessage(const bdlb::Guid& guid,
+                               MessageWithRoute* storedMessage);
 
     void onReset() BSLS_KEYWORD_OVERRIDE;
     void onFlowAllowed() BSLS_KEYWORD_OVERRIDE;

@@ -19,6 +19,7 @@
 
 #include <rmqa_tracingtagger.h>
 
+#include <rmqamqp_framer.h>
 #include <rmqtestutil_mockchannel.t.h>
 #include <rmqtestutil_mockeventloop.t.h>
 #include <rmqtestutil_savethreadid.h>
@@ -224,6 +225,24 @@ TEST_P(ProducerImplTests, PublishToQueueCallsAmqpChannel)
     EXPECT_THAT(
         producer->send(d_message, d_queue->name(), d_callback, d_timeout),
         Eq(rmqp::Producer::SENDING));
+
+    d_threadPool.drain();
+}
+
+TEST_P(ProducerImplTests, OversizeMessageIsNotSent)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    rmqt::Message oversizeMessage(bsl::make_shared<bsl::vector<uint8_t> >(
+        rmqamqp::Framer::maxContentBodySize() + 1));
+    EXPECT_THAT(producer->trySend(oversizeMessage, d_queue->name(), d_callback),
+                Eq(rmqp::Producer::MESSAGE_TOO_LARGE));
+
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, d_queue->name(), _));
+    EXPECT_THAT(producer->trySend(d_message, d_queue->name(), d_callback),
+                Eq(rmqp::Producer::SENDING));
 
     d_threadPool.drain();
 }
