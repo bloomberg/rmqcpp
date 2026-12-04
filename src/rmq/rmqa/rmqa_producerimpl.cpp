@@ -15,6 +15,7 @@
 
 #include <rmqa_producerimpl.h>
 
+#include <rmqamqp_framer.h>
 #include <rmqamqp_sendchannel.h>
 #include <rmqio_eventloop.h>
 #include <rmqp_messagetransformer.h>
@@ -409,6 +410,15 @@ rmqp::Producer::SendStatus ProducerImpl::doSend(
     }
     const rmqt::Message& realMsg =
         d_transformers.size() > 0 ? transformedMsg : message;
+
+    if (realMsg.payloadSize() > rmqamqp::Framer::maxContentBodySize()) {
+        BALL_LOG_ERROR << "Not sending " << realMsg
+                       << ": content body of size " << realMsg.payloadSize()
+                       << " exceeds the maximum of "
+                       << rmqamqp::Framer::maxContentBodySize();
+        d_sharedState->outstandingMessagesCap.post();
+        return rmqp::Producer::NOT_SENDABLE;
+    }
 
     if (!registerUniqueCallback(realMsg, confirmCallback)) {
         d_sharedState->outstandingMessagesCap.post();

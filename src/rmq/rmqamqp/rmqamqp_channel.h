@@ -129,6 +129,7 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
     virtual void processBasicMethod(const rmqamqpt::BasicMethod&) = 0;
     virtual void processConfirmMethod(const rmqamqpt::ConfirmMethod&);
     virtual void processMessage(const rmqt::Message&);
+    virtual void processOversizeMessage(const OversizeMessage& message);
     virtual void onOpen();
     virtual void onReset();
     virtual void onFlowAllowed();

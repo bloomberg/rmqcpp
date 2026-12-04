@@ -52,7 +52,8 @@ class Producer {
         DUPLICATE,
         TIMEOUT,
         INFLIGHT_LIMIT,
-        TRANSFORM_ERROR
+        TRANSFORM_ERROR,
+        NOT_SENDABLE
     };
 
     /// \brief Invoked on receipt of message confirmation.
