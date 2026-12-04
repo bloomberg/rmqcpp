@@ -20,6 +20,7 @@
 #include <rmqamqpt_writer.h>
 #include <rmqio_serializedframe.h>
 #include <rmqt_fieldvalue.h>
+#include <rmqt_properties.h>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -494,6 +495,40 @@ TEST_F(ContentDecodeTests, MultipleContentBody)
     EXPECT_EQ(message.payloadSize(), 10);
     EXPECT_EQ(memcmp(message.payload(), data1, 5), 0);
     EXPECT_EQ(memcmp(message.payload() + 5, data2, 5), 0);
+}
+
+TEST_F(ContentDecodeTests, BodySizeAboveMaximumIsDiscarded)
+{
+    uint16_t channel;
+    rmqamqp::Framer framer;
+    rmqamqp::Message received;
+    const uint64_t bodySize = framer.maxContentBodySize() + 1;
+
+    rmqt::Properties messageProperties;
+    messageProperties.messageId = "message-id";
+    rmqamqpt::BasicProperties properties(messageProperties);
+    rmqamqpt::ContentHeader contentHeader(
+        rmqamqpt::Constants::BASIC, bodySize, properties);
+
+    EXPECT_THAT(
+        framer.appendFrame(
+            &channel,
+            &received,
+            makeHeaderFrame(rmqamqpt::Constants::HEADER, 2, contentHeader)),
+        Eq(rmqamqp::Framer::OK));
+    EXPECT_EQ(channel, 2);
+    ASSERT_TRUE(received.is<rmqamqp::OversizeMessage>());
+    EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().bodySize(), bodySize);
+    EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().properties(),
+              messageProperties);
+
+    rmqamqpt::ContentBody contentBody(reinterpret_cast<const uint8_t*>("hello"),
+                                      5);
+    EXPECT_THAT(framer.appendFrame(
+                    &channel,
+                    &received,
+                    makeBodyFrame(rmqamqpt::Constants::BODY, 2, contentBody)),
+                Eq(rmqamqp::Framer::PARTIAL));
 }
 
 TEST_F(ContentDecodeTests, ClearChannelTest)

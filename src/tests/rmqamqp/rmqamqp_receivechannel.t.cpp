@@ -31,6 +31,7 @@
 #include <rmqt_envelope.h>
 #include <rmqt_fieldvalue.h>
 #include <rmqt_message.h>
+#include <rmqt_properties.h>
 #include <rmqt_topology.h>
 #include <rmqtestutil_mockmetricpublisher.h>
 #include <rmqtestutil_testsuite.t.h>
@@ -675,6 +676,73 @@ TEST_F(ReceiveChannelTests, UnexpectedDeliver)
 
     EXPECT_THAT(receiveChannel->state(),
                 Eq(rmqamqp::Channel::CHANNEL_CLOSE_SENT));
+}
+
+TEST_F(ReceiveChannelTests, OversizedDeliveryRejectedWithoutRequeue)
+{
+    bsl::shared_ptr<ReceiveChannel> receiveChannel = makeReceiveChannel(1);
+
+    makeReady(*receiveChannel);
+    setupConsumer(*receiveChannel);
+
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::BasicMethod(rmqamqpt::BasicDeliver(
+            d_consumerTag, 1, false, "exchange", "routing-key")))));
+
+    EXPECT_CALL(d_callback, onNewMessage(_)).Times(0);
+    EXPECT_CALL(
+        d_callback,
+        onAsyncWrite(
+            Pointee(MessageEq(rmqamqp::Message(rmqamqpt::Method(
+                rmqamqpt::BasicMethod(rmqamqpt::BasicReject(1, false)))))),
+            _))
+        .WillOnce(InvokeArgument<1>());
+    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
+        Framer::maxContentBodySize() + 1, rmqt::Properties())));
+
+    EXPECT_THAT(receiveChannel->inFlight(), Eq(0));
+    EXPECT_THAT(receiveChannel->state(), Eq(rmqamqp::Channel::READY));
+}
+
+TEST_F(ReceiveChannelTests, OversizedDeliveryAfterChannelCloseSentIsDropped)
+{
+    bsl::shared_ptr<ReceiveChannel> receiveChannel = makeReceiveChannel(1);
+
+    makeReady(*receiveChannel);
+    setupConsumer(*receiveChannel);
+
+    expectChannelClose();
+    receiveChannel->gracefulClose();
+    ASSERT_THAT(receiveChannel->state(),
+                Eq(rmqamqp::Channel::CHANNEL_CLOSE_SENT));
+
+    EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::BasicMethod(rmqamqpt::BasicDeliver(
+            d_consumerTag, 1, false, "exchange", "routing-key")))));
+    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
+        Framer::maxContentBodySize() + 1, rmqt::Properties())));
+}
+
+TEST_F(ReceiveChannelTests, OversizeMessageAfterChannelCloseSentIsDropped)
+{
+    bsl::shared_ptr<ReceiveChannel> receiveChannel = makeReceiveChannel(1);
+
+    makeReady(*receiveChannel);
+    setupConsumer(*receiveChannel);
+
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::BasicMethod(rmqamqpt::BasicDeliver(
+            d_consumerTag, 1, false, "exchange", "routing-key")))));
+
+    expectChannelClose();
+    receiveChannel->gracefulClose();
+    ASSERT_THAT(receiveChannel->state(),
+                Eq(rmqamqp::Channel::CHANNEL_CLOSE_SENT));
+
+    EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
+    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
+        Framer::maxContentBodySize() + 1, rmqt::Properties())));
 }
 
 TEST_F(ReceiveChannelTests, ServerCancels)

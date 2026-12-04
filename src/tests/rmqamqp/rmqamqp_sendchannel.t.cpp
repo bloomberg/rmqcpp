@@ -389,6 +389,32 @@ TEST_F(SendChannelTests, BasicReturnMultiAckCorrectlyResponds)
     EXPECT_THAT(d_sendChannel->inFlight(), Eq(0));
 }
 
+TEST_F(SendChannelTests, OversizedBasicReturnRespondsWithoutClosingChannel)
+{
+    startupExpectations(*d_sendChannel);
+
+    rmqt::Message msg(bsl::make_shared<bsl::vector<uint8_t> >(5, 'a'));
+
+    publishMessage(*d_sendChannel, msg);
+
+    rmqamqpt::Constants::AMQPReplyCode replyCode =
+        rmqamqpt::Constants::NO_ROUTE;
+    bsl::string replyText = "no-route";
+
+    EXPECT_CALL(
+        d_mockConfirm,
+        conf(msg, d_routingKey, rmqt::ConfirmResponse(replyCode, replyText)))
+        .Times(1);
+
+    receiveReturn(*d_sendChannel, replyCode, replyText);
+    d_sendChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
+        rmqamqp::Framer::maxContentBodySize() + 1, msg.properties())));
+    receiveAck(*d_sendChannel, 1);
+
+    EXPECT_THAT(d_sendChannel->inFlight(), Eq(0));
+    EXPECT_THAT(d_sendChannel->state(), Eq(rmqamqp::Channel::READY));
+}
+
 TEST_F(SendChannelTests, AckReceivedRemovesMessageFromStoreOutOfOrder)
 {
     startupExpectations(*d_sendChannel);

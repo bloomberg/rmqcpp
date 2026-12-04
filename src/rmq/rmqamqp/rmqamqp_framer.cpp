@@ -23,6 +23,7 @@
 
 #include <ball_log.h>
 #include <bdlb_bigendian.h>
+#include <bslmf_assert.h>
 #include <bsls_assert.h>
 
 #include <bsl_algorithm.h>
@@ -83,6 +84,11 @@ class MessageSerializer {
         Framer::makeMethodFrame(&d_frames->back(), d_channel, method);
     }
 
+    void operator()(const OversizeMessage& message) const
+    {
+        BALL_LOG_ERROR << "Not serialising oversize message: " << message;
+    }
+
     void operator()(const bslmf::Nil&) const {}
 
   private:
@@ -90,12 +96,27 @@ class MessageSerializer {
     const uint16_t d_channel;
     const bsl::size_t d_maxFrameSize;
 };
+
+const uint64_t k_MAX_CONTENT_BODY_SIZE = RMQCPP_MAX_CONTENT_BODY_SIZE;
+BSLMF_ASSERT(RMQCPP_MAX_CONTENT_BODY_SIZE >= 1 &&
+             RMQCPP_MAX_CONTENT_BODY_SIZE <= (uint64_t(1) << 31));
 } // namespace
 
 Framer::Framer()
 : d_channelContentMakers()
+, d_channelDiscardRemaining()
 , d_maxFrameSize(rmqamqpt::Frame::getMaxFrameSize())
 {
+}
+
+uint64_t Framer::maxContentBodySize() { return k_MAX_CONTENT_BODY_SIZE; }
+
+bool Framer::isContentInProgress(uint16_t channel) const
+{
+    return d_channelContentMakers.find(channel) !=
+               d_channelContentMakers.end() ||
+           d_channelDiscardRemaining.find(channel) !=
+               d_channelDiscardRemaining.end();
 }
 
 bool Framer::setMaxFrameSize(bsl::size_t maxSize)
@@ -118,8 +139,7 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
     *receiveChannel = frame.channel();
     switch (frame.type()) {
         case rmqamqpt::Constants::METHOD: {
-            if (d_channelContentMakers.find(frame.channel()) !=
-                d_channelContentMakers.end()) {
+            if (isContentInProgress(frame.channel())) {
                 BALL_LOG_ERROR << "Channel exception: Unable to decode frames "
                                   "in buffer for channel ["
                                << frame.channel() << "].";
@@ -144,8 +164,7 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
             return OK;
         }
         case rmqamqpt::Constants::HEADER: {
-            if (d_channelContentMakers.find(frame.channel()) !=
-                d_channelContentMakers.end()) {
+            if (isContentInProgress(frame.channel())) {
                 BALL_LOG_ERROR << " Channel exception: Unable to decode frames "
                                   "in buffer for channel ["
                                << frame.channel() << "].";
@@ -162,6 +181,20 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
                 return CHANNEL_EXCEPTION;
             }
 
+            if (contentHeader.bodySize() > k_MAX_CONTENT_BODY_SIZE) {
+                BALL_LOG_ERROR << "Discarding content body of size "
+                               << contentHeader.bodySize()
+                               << ", which exceeds the maximum of "
+                               << k_MAX_CONTENT_BODY_SIZE << ", on channel ["
+                               << frame.channel() << "].";
+                d_channelDiscardRemaining[frame.channel()] =
+                    contentHeader.bodySize();
+                receiveMessage->assignTo<OversizeMessage>(
+                    OversizeMessage(contentHeader.bodySize(),
+                                    contentHeader.properties().toProperties()));
+                return OK;
+            }
+
             bsl::shared_ptr<ContentMaker> maker =
                 bsl::make_shared<ContentMaker>(contentHeader);
 
@@ -175,6 +208,23 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
             return PARTIAL;
         }
         case rmqamqpt::Constants::BODY: {
+            ChannelDiscardRemaining::iterator discard =
+                d_channelDiscardRemaining.find(frame.channel());
+            if (discard != d_channelDiscardRemaining.end()) {
+                if (frame.payloadLength() > discard->second) {
+                    BALL_LOG_ERROR
+                        << "Channel exception: size of discarded content body "
+                           "is more than specified in the content header ["
+                        << frame.channel() << "].";
+                    return CHANNEL_EXCEPTION;
+                }
+                discard->second -= frame.payloadLength();
+                if (discard->second == 0) {
+                    d_channelDiscardRemaining.erase(discard);
+                }
+                return PARTIAL;
+            }
+
             ChannelContentMaker::iterator it =
                 d_channelContentMakers.find(frame.channel());
             if (it == d_channelContentMakers.end()) {
@@ -216,6 +266,7 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
 void Framer::clearChannel(uint16_t channel)
 {
     d_channelContentMakers.erase(channel);
+    d_channelDiscardRemaining.erase(channel);
 }
 
 void Framer::makeMethodFrame(rmqamqpt::Frame* frame,
