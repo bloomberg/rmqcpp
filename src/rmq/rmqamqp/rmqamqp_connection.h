@@ -318,6 +318,11 @@ class Connection : public bsl::enable_shared_from_this<Connection>,
 
     static void channelHung(const bsl::weak_ptr<Connection>& self);
 
+    static void
+    removeChannelIfAssociated(const bsl::weak_ptr<Connection>& weakSelf,
+                              uint16_t channelId,
+                              const Channel& channel);
+
     static void handleAsyncChannelSendWeakPtr(
         const bsl::weak_ptr<Connection>& weakSelf,
         uint16_t channel,

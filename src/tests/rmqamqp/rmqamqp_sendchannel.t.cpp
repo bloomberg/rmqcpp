@@ -43,6 +43,7 @@ namespace {
 const char* TEST_VHOST = "vhostname";
 
 void noopHungCallback() {}
+void noopPermanentlyClosedCallback(const rmqamqp::Channel&) {}
 
 void noopHungTimerCallback(rmqio::Timer::InterruptReason) {}
 
@@ -243,7 +244,8 @@ class SendChannelTests : public SendChannelTestsBase {
           d_metricPublisher,
           TEST_VHOST,
           d_timerFactory->createWithCallback(&noopHungTimerCallback),
-          &noopHungCallback))
+          &noopHungCallback,
+          &noopPermanentlyClosedCallback))
     {
         d_sendChannel->setCallback(d_onConfirm);
         ON_CALL(d_callback, onAsyncWrite(_, _))

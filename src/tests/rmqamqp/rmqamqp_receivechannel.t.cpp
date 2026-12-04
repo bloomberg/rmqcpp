@@ -129,6 +129,8 @@ class ReceiveChannelTests : public rmqamqp::ChannelTests {
             rmqamqp::Metrics::VHOST_TAG, TEST_VHOST));
 
         d_metricTags = d_vhostTag;
+
+        EXPECT_CALL(d_callback, onPermanentlyClosed(_)).Times(AnyNumber());
     }
 
     void ackOrNackMessage(rmqamqp::ReceiveChannel& rc,
@@ -355,6 +357,8 @@ class ReceiveChannelTests : public rmqamqp::ChannelTests {
             d_ackQueue,
             d_timerFactory->createWithCallback(&noopHungTimerCallback),
             d_connErrorCb,
+            bdlf::BindUtil::bind(
+                &rmqamqp::Callback::onPermanentlyClosed, &d_callback, _1),
             channelPausedOnOpen);
     }
 };
@@ -2468,10 +2472,9 @@ TEST_F(ReceiveChannelTests, ServerCancelAfterChannelCloseSentIsDiscarded)
     EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
     receiveBasicCancel(*receiveChannel, d_consumerTag);
 
-    EXPECT_THAT(
-        receiveChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-            rmqamqpt::ChannelMethod(rmqamqpt::ChannelCloseOk())))),
-        Eq(rmqamqp::Channel::CLEANUP));
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(rmqamqpt::ChannelCloseOk()))));
 }
 
 TEST_F(ReceiveChannelTests, ConsumeOkCrossingGracefulCloseStillCleansUp)
@@ -2487,10 +2490,9 @@ TEST_F(ReceiveChannelTests, ConsumeOkCrossingGracefulCloseStillCleansUp)
 
     consumerReply(*receiveChannel, d_consumerTag);
 
-    EXPECT_THAT(
-        receiveChannel->processReceived(rmqamqp::Message(rmqamqpt::Method(
-            rmqamqpt::ChannelMethod(rmqamqpt::ChannelCloseOk())))),
-        Eq(rmqamqp::Channel::CLEANUP));
+    EXPECT_CALL(d_callback, onPermanentlyClosed(_));
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqpt::Method(rmqamqpt::ChannelMethod(rmqamqpt::ChannelCloseOk()))));
 }
 
 TEST_F(ReceiveChannelTests, ResumeRefusedWhilstClosingForGood)

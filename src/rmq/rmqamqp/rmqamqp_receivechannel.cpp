@@ -396,6 +396,7 @@ ReceiveChannel::ReceiveChannel(
     const bsl::shared_ptr<rmqt::ConsumerAckQueue>& ackQueue,
     const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
     const HungChannelCallback& connErrorCb,
+    const PermanentlyClosedCallback& onPermanentlyClosed,
     const bool channelPausedOnOpen)
 : Channel(topology,
           messageSender,
@@ -403,7 +404,8 @@ ReceiveChannel::ReceiveChannel(
           metricPublisher,
           vhost,
           hungProgressTimer,
-          connErrorCb)
+          connErrorCb,
+          onPermanentlyClosed)
 , d_consumerConfig(consumerConfig)
 , d_consumer()
 , d_nextMessage()

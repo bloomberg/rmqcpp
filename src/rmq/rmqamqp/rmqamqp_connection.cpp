@@ -1077,6 +1077,20 @@ void Connection::handleAsyncChannelSendWeakPtr(
     self->handleAsyncChannelSend(channel, message, callback);
 }
 
+void Connection::removeChannelIfAssociated(
+    const bsl::weak_ptr<Connection>& weakSelf,
+    uint16_t channelId,
+    const Channel& channel)
+{
+    bsl::shared_ptr<Connection> self = weakSelf.lock();
+
+    if (!self) {
+        return;
+    }
+
+    self->d_channels.removeChannelIfAssociated(channelId, channel);
+}
+
 void Connection::handleAsyncChannelSend(
     uint16_t channel,
     const bsl::shared_ptr<rmqamqp::Message>& message,
@@ -1158,7 +1172,11 @@ bsl::shared_ptr<ReceiveChannel> Connection::createReceiveChannel(
             ackQueue,
             d_timerFactory->createWithTimeout(
                 bsls::TimeInterval(Channel::k_HUNG_CHANNEL_TIMER_SEC)),
-            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()));
+            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()),
+            bdlf::BindUtil::bind(&Connection::removeChannelIfAssociated,
+                                 weak_from_this(),
+                                 channelId,
+                                 _1));
 
     d_channels.associateChannel(channelId, receiveChannel);
 
@@ -1192,7 +1210,11 @@ bsl::shared_ptr<SendChannel> Connection::createSendChannel(
             d_endpoint->vhost(),
             d_timerFactory->createWithTimeout(
                 bsls::TimeInterval(Channel::k_HUNG_CHANNEL_TIMER_SEC)),
-            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()));
+            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()),
+            bdlf::BindUtil::bind(&Connection::removeChannelIfAssociated,
+                                 weak_from_this(),
+                                 channelId,
+                                 _1));
 
     d_channels.associateChannel(channelId, sendChannel);
 
