@@ -34,7 +34,7 @@ from .prop_general import (
     is_channel_invalidated,
     tags_settled_by,
 )
-from .runner import ImposterCapture
+from .runner import MAX_CONTENT_BODY_SIZE, ImposterCapture
 
 type SettlementPattern = (
     pb.BasicAckPattern | pb.BasicNackPattern | pb.BasicRejectPattern
@@ -42,11 +42,14 @@ type SettlementPattern = (
 
 
 def expected_settlements(deliver: pb.BasicDeliver) -> tuple[SettlementPattern, ...]:
-    return (
-        pb.BasicAckPattern(),
-        pb.BasicNackPattern(requeue=True),
-        pb.BasicRejectPattern(requeue=True),
-    )
+    if len(deliver.body) > MAX_CONTENT_BODY_SIZE:
+        return (pb.BasicRejectPattern(requeue=False),)
+    else:
+        return (
+            pb.BasicAckPattern(),
+            pb.BasicNackPattern(requeue=True),
+            pb.BasicRejectPattern(requeue=True),
+        )
 
 
 def is_expected_settlement(deliver: pb.BasicDeliver, settlement: Settlement) -> bool:
