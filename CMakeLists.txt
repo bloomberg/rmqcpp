@@ -4,6 +4,8 @@ project(rmq LANGUAGES C CXX)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 option(ENABLE_COMPRESSION "Enable zstd compression support" ON)
+set(RMQCPP_MAX_CONTENT_BODY_SIZE 134217728 CACHE STRING
+    "Maximum content body size in bytes, from 1 to 2147483648 (2 GiB)")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS 1)
 enable_testing()

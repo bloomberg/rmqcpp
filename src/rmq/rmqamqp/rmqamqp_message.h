@@ -16,6 +16,7 @@
 #ifndef INCLUDED_RMQAMQP_MESSAGE
 #define INCLUDED_RMQAMQP_MESSAGE
 
+#include <rmqamqp_oversizemessage.h>
 #include <rmqamqpt_heartbeat.h>
 #include <rmqamqpt_method.h>
 #include <rmqt_message.h>
@@ -35,7 +36,10 @@
 namespace BloombergLP {
 namespace rmqamqp {
 
-typedef bdlb::Variant<rmqamqpt::Heartbeat, rmqt::Message, rmqamqpt::Method>
+typedef bdlb::Variant<rmqamqpt::Heartbeat,
+                      rmqt::Message,
+                      rmqamqpt::Method,
+                      OversizeMessage>
     Message;
 
 struct MessageUtil {

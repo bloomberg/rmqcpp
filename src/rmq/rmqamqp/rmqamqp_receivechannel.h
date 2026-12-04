@@ -148,6 +148,8 @@ class ReceiveChannel : public Channel {
     void processBasicMethod(const rmqamqpt::BasicMethod& basic)
         BSLS_KEYWORD_OVERRIDE;
     void processMessage(const rmqt::Message& message) BSLS_KEYWORD_OVERRIDE;
+    void processOversizeMessage(const OversizeMessage& message)
+        BSLS_KEYWORD_OVERRIDE;
 
     void onReset() BSLS_KEYWORD_OVERRIDE;
     void processFailures() BSLS_KEYWORD_OVERRIDE;
