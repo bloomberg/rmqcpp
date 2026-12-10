@@ -17,6 +17,7 @@
 #define INCLUDED_RMQAMQPT_BASICPROPERTIES
 
 #include <rmqamqpt_constants.h>
+#include <rmqamqpt_types.h>
 #include <rmqamqpt_writer.h>
 
 #include <rmqt_fieldvalue.h>
@@ -119,7 +120,8 @@ class BasicProperties {
 
     void setProperties(const rmqt::Properties& properties);
 
-    static bool decode(BasicProperties*, const uint8_t*, bsl::size_t);
+    static Types::DecodeResult
+    decode(BasicProperties*, const uint8_t*, bsl::size_t);
 
     static void encode(Writer&, const BasicProperties&);
 

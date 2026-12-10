@@ -18,16 +18,30 @@
 namespace BloombergLP {
 namespace rmqamqp {
 
-OversizeMessage::OversizeMessage(bsl::uint64_t bodySize,
+OversizeMessage::OversizeMessage(Reason reason,
+                                 bsl::uint64_t bodySize,
                                  const rmqt::Properties& properties)
-: d_bodySize(bodySize)
+: d_reason(reason)
+, d_bodySize(bodySize)
 , d_properties(properties)
 {
 }
 
+bsl::ostream& operator<<(bsl::ostream& os, OversizeMessage::Reason reason)
+{
+    switch (reason) {
+        case OversizeMessage::BODY_TOO_LARGE:
+            return os << "BODY_TOO_LARGE";
+        case OversizeMessage::HEADERS_TOO_DEEP:
+            return os << "HEADERS_TOO_DEEP";
+    }
+    return os << "UNKNOWN(" << static_cast<int>(reason) << ")";
+}
+
 bsl::ostream& operator<<(bsl::ostream& os, const OversizeMessage& message)
 {
-    return os << "OversizeMessage = [ bodySize: " << message.bodySize()
+    return os << "OversizeMessage = [ reason: " << message.reason()
+              << ", bodySize: " << message.bodySize()
               << ", messageId: " << message.properties().messageId
               << ", headers: OMITTED ]";
 }

@@ -118,6 +118,10 @@ class Framer {
 
     bool isContentInProgress(uint16_t channel) const;
 
+    void discardContent(rmqamqp::Message* receiveMessage,
+                        uint16_t channel,
+                        const OversizeMessage& message);
+
     ChannelContentMaker d_channelContentMakers;
     ChannelDiscardRemaining d_channelDiscardRemaining;
     size_t d_maxFrameSize;

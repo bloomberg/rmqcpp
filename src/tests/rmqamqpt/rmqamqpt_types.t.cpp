@@ -17,7 +17,9 @@
 #include <rmqamqpt_writer.h>
 
 #include <rmqamqpt_buffer.h>
+#include <rmqamqpt_fieldvalue.h>
 #include <rmqt_fieldvalue.h>
+#include <rmqtestutil_nestedfieldtable.h>
 
 #include <bdlb_bigendian.h>
 #include <bdlt_datetime.h>
@@ -847,4 +849,95 @@ TEST(TypesEncodingMigration, EncodeNewDecodesOk)
 
     EXPECT_THAT(minusOneDecoded, Eq(minusOne));
     EXPECT_THAT(uint64maxDecoded, Eq(minusOne));
+}
+
+namespace {
+
+BufferType encodeFieldTable(const rmqt::FieldTable& table)
+{
+    BufferType storage;
+    rmqamqpt::Writer writer(&storage);
+    rmqamqpt::Types::encodeFieldTable(writer, table);
+    return storage;
+}
+
+BufferType encodeNestedFieldArrays(int nestedLevels)
+{
+    const bsl::uint32_t arrayValueHeaderSize =
+        sizeof(bsl::uint8_t) + sizeof(bsl::uint32_t);
+
+    BufferType storage;
+    rmqamqpt::Writer writer(&storage);
+    for (int level = 0; level <= nestedLevels; ++level) {
+        rmqamqpt::Types::write(writer, rmqamqpt::FieldValue::FIELD_ARRAY);
+        rmqamqpt::Types::write(
+            writer,
+            bdlb::BigEndianUint32::make(arrayValueHeaderSize *
+                                        (nestedLevels - level)));
+    }
+    return storage;
+}
+
+rmqamqpt::Types::DecodeResult
+decodeResultOfFieldTable(const BufferType& storage)
+{
+    rmqamqpt::Buffer buffer(storage.data(), storage.size());
+    rmqt::FieldTable table;
+    return rmqamqpt::Types::decodeFieldTableReportingDepth(&table, &buffer);
+}
+
+bool decodesAsFieldValue(const BufferType& storage)
+{
+    rmqamqpt::Buffer buffer(storage.data(), storage.size());
+    rmqt::FieldValue value;
+    return rmqamqpt::Types::decodeFieldValue(&value, &buffer);
+}
+
+} // namespace
+
+TEST(TypesNestingDepth, TableAtMaximumDepthDecodes)
+{
+    const BufferType storage =
+        encodeFieldTable(*rmqtestutil::makeNestedFieldTable(
+            rmqamqpt::FieldValueUtil::maxNestingDepth()));
+
+    EXPECT_THAT(decodeResultOfFieldTable(storage),
+                Eq(rmqamqpt::Types::DECODED));
+}
+
+TEST(TypesNestingDepth, TableBeyondMaximumDepthIsNestedTooDeep)
+{
+    const BufferType storage =
+        encodeFieldTable(*rmqtestutil::makeNestedFieldTable(
+            rmqamqpt::FieldValueUtil::maxNestingDepth() + 1));
+
+    EXPECT_THAT(decodeResultOfFieldTable(storage),
+                Eq(rmqamqpt::Types::NESTED_TOO_DEEP));
+
+    rmqamqpt::Buffer buffer(storage.data(), storage.size());
+    rmqt::FieldTable table;
+    EXPECT_FALSE(rmqamqpt::Types::decodeFieldTable(&table, &buffer));
+}
+
+TEST(TypesNestingDepth, TruncatedTableIsMalformed)
+{
+    BufferType storage =
+        encodeFieldTable(*rmqtestutil::makeNestedFieldTable(1));
+    storage.pop_back();
+
+    EXPECT_THAT(decodeResultOfFieldTable(storage),
+                Eq(rmqamqpt::Types::MALFORMED));
+}
+
+TEST(TypesNestingDepth, ArrayBeyondMaximumDepthFails)
+{
+    const int maxDepth = rmqamqpt::FieldValueUtil::maxNestingDepth();
+
+    EXPECT_TRUE(decodesAsFieldValue(encodeNestedFieldArrays(maxDepth)));
+    EXPECT_FALSE(decodesAsFieldValue(encodeNestedFieldArrays(maxDepth + 1)));
+}
+
+TEST(TypesNestingDepth, VeryDeepArrayFails)
+{
+    EXPECT_FALSE(decodesAsFieldValue(encodeNestedFieldArrays(100000)));
 }

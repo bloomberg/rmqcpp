@@ -54,9 +54,9 @@ ContentHeader::ContentHeader(rmqamqpt::Constants::AMQPClassId classId,
 {
 }
 
-bool ContentHeader::decode(ContentHeader* contentHeader,
-                           const uint8_t* data,
-                           bsl::size_t dataLength)
+Types::DecodeResult ContentHeader::decode(ContentHeader* contentHeader,
+                                          const uint8_t* data,
+                                          bsl::size_t dataLength)
 {
     rmqamqpt::Buffer buffer(data, dataLength);
 
@@ -67,7 +67,7 @@ bool ContentHeader::decode(ContentHeader* contentHeader,
         !buffer.copy<bdlb::BigEndianUint64>(&contentHeader->d_bodySize)) {
         BALL_LOG_ERROR << "Not enough data to decode ContentHeader frame. "
                        << "Available buffer bytes: " << buffer.available();
-        return false;
+        return Types::MALFORMED;
     }
 
     contentHeader->d_classId =

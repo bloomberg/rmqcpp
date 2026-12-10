@@ -20,8 +20,10 @@
 #include <rmqa_tracingtagger.h>
 
 #include <rmqamqp_framer.h>
+#include <rmqamqpt_fieldvalue.h>
 #include <rmqtestutil_mockchannel.t.h>
 #include <rmqtestutil_mockeventloop.t.h>
+#include <rmqtestutil_nestedfieldtable.h>
 #include <rmqtestutil_savethreadid.h>
 #include <rmqtestutil_testsuite.t.h>
 
@@ -242,6 +244,29 @@ TEST_P(ProducerImplTests, OversizeMessageIsNotSent)
 
     EXPECT_CALL(*d_mockSendChannel, publishMessage(_, d_queue->name(), _));
     EXPECT_THAT(producer->trySend(d_message, d_queue->name(), d_callback),
+                Eq(rmqp::Producer::SENDING));
+
+    d_threadPool.drain();
+}
+
+TEST_P(ProducerImplTests, HeadersBeyondMaximumDepthAreNotSent)
+{
+    EXPECT_CALL(*d_mockSendChannel, setCallback(_));
+    bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
+        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    const int maxDepth = rmqamqpt::FieldValueUtil::maxNestingDepth();
+    rmqt::Message tooDeep(bsl::make_shared<bsl::vector<uint8_t> >(5),
+                          "",
+                          rmqtestutil::makeNestedFieldTable(maxDepth + 1));
+    EXPECT_THAT(producer->trySend(tooDeep, d_queue->name(), d_callback),
+                Eq(rmqp::Producer::NOT_SENDABLE));
+
+    rmqt::Message atMaximum(bsl::make_shared<bsl::vector<uint8_t> >(5),
+                            "",
+                            rmqtestutil::makeNestedFieldTable(maxDepth));
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, d_queue->name(), _));
+    EXPECT_THAT(producer->trySend(atMaximum, d_queue->name(), d_callback),
                 Eq(rmqp::Producer::SENDING));
 
     d_threadPool.drain();

@@ -128,6 +128,13 @@ void Types::encodeByteVector(Writer& output, const bsl::vector<bsl::uint8_t>& v)
 bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
                              rmqamqpt::Buffer* buffer)
 {
+    return decodeFieldValueAtDepth(outValue, buffer, 0) == DECODED;
+}
+
+Types::DecodeResult Types::decodeFieldValueAtDepth(rmqt::FieldValue* outValue,
+                                                   rmqamqpt::Buffer* buffer,
+                                                   int depth)
+{
     BSLS_ASSERT(outValue);
 
     BSLMF_ASSERT(sizeof(bsl::int8_t) == 1);
@@ -156,7 +163,7 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
 
     bsl::uint8_t typeByte = 0;
     if (!buffer->copy<bsl::uint8_t>(&typeByte)) {
-        return false;
+        return MALFORMED;
     }
 
     const rmqamqpt::FieldValue::Type type =
@@ -166,56 +173,56 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
         case rmqamqpt::FieldValue::BOOLEAN: {
             bsl::uint8_t val = 0;
             if (!buffer->copy<bsl::uint8_t>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = rmqt::FieldValue(val != 0);
         } break;
         case rmqamqpt::FieldValue::SHORT_SHORT_INT: {
             bsl::int8_t val = 0;
             if (!buffer->copy<bsl::int8_t>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::SHORT_SHORT_UINT: {
             bsl::uint8_t val = 0;
             if (!buffer->copy<bsl::uint8_t>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::SHORT_INT: {
             bsl::int16_t val = 0;
             if (!buffer->copy<bdlb::BigEndianInt16>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::SHORT_UINT: {
             bsl::uint16_t val = 0;
             if (!buffer->copy<bdlb::BigEndianUint16>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::LONG_INT: {
             bsl::int32_t val = 0;
             if (!buffer->copy<bdlb::BigEndianInt32>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::LONG_UINT: {
             bsl::uint32_t val = 0;
             if (!buffer->copy<bdlb::BigEndianUint32>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::AMQP_SPEC_LONG_LONG_INT: {
             bsl::int64_t val = 0;
             if (!buffer->copy<bdlb::BigEndianInt64>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
@@ -229,14 +236,14 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
             // compatibility reasons.
             bsl::int64_t val = 0;
             if (!buffer->copy<bdlb::BigEndianInt64>(&val)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::FLOAT: {
             bsl::uint32_t temp = 0;
             if (!buffer->copy<bdlb::BigEndianUint32>(&temp)) {
-                return false;
+                return MALFORMED;
             }
             float floatValue;
             bsl::memcpy(&floatValue, &temp, sizeof(floatValue));
@@ -245,7 +252,7 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
         case rmqamqpt::FieldValue::DOUBLE: {
             bsl::uint64_t temp = 0;
             if (!buffer->copy<bdlb::BigEndianUint64>(&temp)) {
-                return false;
+                return MALFORMED;
             }
             double doubleValue;
             bsl::memcpy(&doubleValue, &temp, sizeof(doubleValue));
@@ -258,7 +265,7 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
             // value, so re-encoding these headers writes the field back
             // out as 'V' and the decimal is lost.
             if (buffer->available() < Constants::DECIMAL_OCTETS) {
-                return false;
+                return MALFORMED;
             }
             buffer->skip(Constants::DECIMAL_OCTETS);
 
@@ -268,33 +275,35 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
         case rmqamqpt::FieldValue::LONG_STRING: {
             bsl::string val;
             if (!decodeLongString(&val, buffer)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::BYTE_ARRAY: {
             bsl::uint32_t arraySize = 0;
             if (!buffer->copy<bdlb::BigEndianUint32>(&arraySize)) {
-                return false;
+                return MALFORMED;
             }
             bsl::vector<bsl::uint8_t> val;
             if (!decodeByteVector(&val, buffer, arraySize)) {
-                return false;
+                return MALFORMED;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::FIELD_ARRAY: {
             bsl::shared_ptr<rmqt::FieldArray> val =
                 bsl::make_shared<rmqt::FieldArray>();
-            if (!decodeFieldArray(val.get(), buffer)) {
-                return false;
+            const DecodeResult result =
+                decodeFieldArrayAtDepth(val.get(), buffer, depth);
+            if (result != DECODED) {
+                return result;
             }
             *outValue = val;
         } break;
         case rmqamqpt::FieldValue::TIMESTAMP: {
             bsl::optional<bdlt::Datetime> timestamp;
             if (!decodeTimestamp(&timestamp, buffer)) {
-                return false;
+                return MALFORMED;
             }
             if (timestamp.has_value()) {
                 *outValue = timestamp.value();
@@ -306,8 +315,10 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
         case rmqamqpt::FieldValue::FIELD_TABLE: {
             bsl::shared_ptr<rmqt::FieldTable> table =
                 bsl::make_shared<rmqt::FieldTable>();
-            if (!decodeFieldTable(table.get(), buffer)) {
-                return false;
+            const DecodeResult result =
+                decodeFieldTableAtDepth(table.get(), buffer, depth);
+            if (result != DECODED) {
+                return result;
             }
             *outValue = table;
         } break;
@@ -316,11 +327,11 @@ bool Types::decodeFieldValue(rmqt::FieldValue* outValue,
             outValue->reset();
         } break;
         default: {
-            return false;
+            return MALFORMED;
         }
     }
 
-    return true;
+    return DECODED;
 }
 
 class FieldValueEncoder {
@@ -448,33 +459,48 @@ void Types::encodeFieldValue(Writer& output, const rmqt::FieldValue& fv)
 bool Types::decodeFieldArray(rmqt::FieldArray* fieldArray,
                              rmqamqpt::Buffer* buffer)
 {
+    return decodeFieldArrayAtDepth(fieldArray, buffer, 0) == DECODED;
+}
+
+Types::DecodeResult Types::decodeFieldArrayAtDepth(rmqt::FieldArray* fieldArray,
+                                                   rmqamqpt::Buffer* buffer,
+                                                   int depth)
+{
     BSLS_ASSERT(fieldArray);
+
+    if (depth > FieldValueUtil::maxNestingDepth()) {
+        BALL_LOG_ERROR << "Field array nested more than "
+                       << FieldValueUtil::maxNestingDepth() << " levels deep";
+        return NESTED_TOO_DEEP;
+    }
 
     bsl::uint32_t arrayLength = 0;
     if (!buffer->copy<bdlb::BigEndianUint32>(&arrayLength)) {
         BALL_LOG_ERROR << "Not enough data to read field array size field, "
                           "available: "
                        << buffer->available();
-        return false;
+        return MALFORMED;
     }
 
     if (arrayLength > buffer->available()) {
         BALL_LOG_ERROR << "Not enough data to read field array of size: "
                        << arrayLength << " available: " << buffer->available();
-        return false;
+        return MALFORMED;
     }
 
     rmqamqpt::Buffer arrayBuffer = buffer->consume(arrayLength);
     while (arrayBuffer.available() > 0) {
         rmqt::FieldValue value;
-        if (!decodeFieldValue(&value, &arrayBuffer)) {
-            return false;
+        const DecodeResult valueResult =
+            decodeFieldValueAtDepth(&value, &arrayBuffer, depth + 1);
+        if (valueResult != DECODED) {
+            return valueResult;
         }
 
         fieldArray->push_back(value);
     }
 
-    return true;
+    return DECODED;
 }
 
 void Types::encodeFieldArray(Writer& output, const rmqt::FieldArray& v)
@@ -492,21 +518,41 @@ void Types::encodeFieldArray(Writer& output, const rmqt::FieldArray& v)
 
 bool Types::decodeFieldTable(rmqt::FieldTable* table, rmqamqpt::Buffer* buffer)
 {
+    return decodeFieldTableReportingDepth(table, buffer) == DECODED;
+}
+
+Types::DecodeResult
+Types::decodeFieldTableReportingDepth(rmqt::FieldTable* table,
+                                      rmqamqpt::Buffer* buffer)
+{
+    return decodeFieldTableAtDepth(table, buffer, 0);
+}
+
+Types::DecodeResult Types::decodeFieldTableAtDepth(rmqt::FieldTable* table,
+                                                   rmqamqpt::Buffer* buffer,
+                                                   int depth)
+{
     BSLS_ASSERT(table);
+
+    if (depth > FieldValueUtil::maxNestingDepth()) {
+        BALL_LOG_ERROR << "Field table nested more than "
+                       << FieldValueUtil::maxNestingDepth() << " levels deep";
+        return NESTED_TOO_DEEP;
+    }
 
     bsl::uint32_t fieldTableLength = 0;
     if (!buffer->copy<bdlb::BigEndianUint32>(&fieldTableLength)) {
         BALL_LOG_ERROR << "Not enough data to read table size field, "
                           "available: "
                        << buffer->available();
-        return false;
+        return MALFORMED;
     }
 
     if (fieldTableLength > buffer->available()) {
         BALL_LOG_ERROR << "Not enough data to read table size: "
                        << fieldTableLength
                        << " available: " << buffer->available();
-        return false;
+        return MALFORMED;
     }
 
     rmqamqpt::Buffer tBuffer = buffer->consume(fieldTableLength);
@@ -514,13 +560,17 @@ bool Types::decodeFieldTable(rmqt::FieldTable* table, rmqamqpt::Buffer* buffer)
         bsl::string fieldName;
         if (!decodeShortString(&fieldName, &tBuffer)) {
             BALL_LOG_ERROR << "Cannot read Field name";
-            return false;
+            return MALFORMED;
         }
 
         rmqt::FieldValue value;
-        if (!decodeFieldValue(&value, &tBuffer)) {
+        const DecodeResult valueResult =
+            decodeFieldValueAtDepth(&value, &tBuffer, depth + 1);
+        if (valueResult == MALFORMED) {
             BALL_LOG_ERROR << "Cannot read Field value: " << fieldName;
-            return false;
+        }
+        if (valueResult != DECODED) {
+            return valueResult;
         }
 
         const bsl::pair<rmqt::FieldTable::iterator, bool> result =
@@ -532,7 +582,7 @@ bool Types::decodeFieldTable(rmqt::FieldTable* table, rmqamqpt::Buffer* buffer)
                            << "], dropping [" << value << "]";
         }
     }
-    return true;
+    return DECODED;
 }
 
 void Types::encodeFieldTable(Writer& output, const rmqt::FieldTable& table)

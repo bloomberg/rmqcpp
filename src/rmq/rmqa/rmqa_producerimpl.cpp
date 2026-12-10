@@ -17,6 +17,7 @@
 
 #include <rmqamqp_framer.h>
 #include <rmqamqp_sendchannel.h>
+#include <rmqamqpt_fieldvalue.h>
 #include <rmqio_eventloop.h>
 #include <rmqp_messagetransformer.h>
 #include <rmqt_confirmresponse.h>
@@ -416,6 +417,17 @@ rmqp::Producer::SendStatus ProducerImpl::doSend(
                        << ": content body of size " << realMsg.payloadSize()
                        << " exceeds the maximum of "
                        << rmqamqp::Framer::maxContentBodySize();
+        d_sharedState->outstandingMessagesCap.post();
+        return rmqp::Producer::NOT_SENDABLE;
+    }
+
+    const bsl::shared_ptr<rmqt::FieldTable>& headers =
+        realMsg.properties().headers;
+    if (headers && rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(*headers)) {
+        BALL_LOG_ERROR << "Not sending " << realMsg
+                       << ": headers are nested more than "
+                       << rmqamqpt::FieldValueUtil::maxNestingDepth()
+                       << " levels deep";
         d_sharedState->outstandingMessagesCap.post();
         return rmqp::Producer::NOT_SENDABLE;
     }

@@ -699,8 +699,10 @@ TEST_F(ReceiveChannelTests, OversizedDeliveryRejectedWithoutRequeue)
                 rmqamqpt::BasicMethod(rmqamqpt::BasicReject(1, false)))))),
             _))
         .WillOnce(InvokeArgument<1>());
-    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
-        Framer::maxContentBodySize() + 1, rmqt::Properties())));
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
+                                 Framer::maxContentBodySize() + 1,
+                                 rmqt::Properties())));
 
     EXPECT_THAT(receiveChannel->inFlight(), Eq(0));
     EXPECT_THAT(receiveChannel->state(), Eq(rmqamqp::Channel::READY));
@@ -722,8 +724,10 @@ TEST_F(ReceiveChannelTests, OversizedDeliveryAfterChannelCloseSentIsDropped)
     receiveChannel->processReceived(rmqamqp::Message(
         rmqamqpt::Method(rmqamqpt::BasicMethod(rmqamqpt::BasicDeliver(
             d_consumerTag, 1, false, "exchange", "routing-key")))));
-    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
-        Framer::maxContentBodySize() + 1, rmqt::Properties())));
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
+                                 Framer::maxContentBodySize() + 1,
+                                 rmqt::Properties())));
 }
 
 TEST_F(ReceiveChannelTests, OversizeMessageAfterChannelCloseSentIsDropped)
@@ -743,8 +747,10 @@ TEST_F(ReceiveChannelTests, OversizeMessageAfterChannelCloseSentIsDropped)
                 Eq(rmqamqp::Channel::CHANNEL_CLOSE_SENT));
 
     EXPECT_CALL(d_callback, onAsyncWrite(_, _)).Times(0);
-    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
-        Framer::maxContentBodySize() + 1, rmqt::Properties())));
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
+                                 Framer::maxContentBodySize() + 1,
+                                 rmqt::Properties())));
 }
 
 TEST_F(ReceiveChannelTests, OversizedDeliveryForUnknownConsumerClosesChannel)
@@ -766,8 +772,10 @@ TEST_F(ReceiveChannelTests, OversizedDeliveryForUnknownConsumerClosesChannel)
                     rmqamqpt::Constants::NOT_FOUND, "Invalid ConsumerTag")))))),
             _))
         .WillOnce(InvokeArgument<1>());
-    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
-        Framer::maxContentBodySize() + 1, rmqt::Properties())));
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
+                                 Framer::maxContentBodySize() + 1,
+                                 rmqt::Properties())));
 
     EXPECT_THAT(receiveChannel->state(),
                 Eq(rmqamqp::Channel::CHANNEL_CLOSE_SENT));
@@ -792,8 +800,10 @@ TEST_F(ReceiveChannelTests, PendingOversizedRejectKeepsMessageId)
             Pointee(MessageEq(rmqamqp::Message(rmqamqpt::Method(
                 rmqamqpt::BasicMethod(rmqamqpt::BasicReject(1, false)))))),
             _));
-    receiveChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
-        Framer::maxContentBodySize() + 1, properties)));
+    receiveChannel->processReceived(rmqamqp::Message(
+        rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
+                                 Framer::maxContentBodySize() + 1,
+                                 properties)));
 
     const MessageStore<rmqt::Message>::MessageList pending =
         receiveChannel->getMessagesOlderThan(bdlt::CurrentTime::utc() +

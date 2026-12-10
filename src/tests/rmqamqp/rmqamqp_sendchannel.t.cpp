@@ -821,8 +821,10 @@ TEST_F(SendChannelTests, OversizedBasicReturnRespondsWithoutClosingChannel)
         .Times(1);
 
     receiveReturn(*d_sendChannel, replyCode, replyText);
-    d_sendChannel->processReceived(rmqamqp::Message(rmqamqp::OversizeMessage(
-        rmqamqp::Framer::maxContentBodySize() + 1, msg.properties())));
+    d_sendChannel->processReceived(rmqamqp::Message(
+        rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
+                                 rmqamqp::Framer::maxContentBodySize() + 1,
+                                 msg.properties())));
     receiveAck(*d_sendChannel, 1);
 
     EXPECT_THAT(d_sendChannel->inFlight(), Eq(0));

@@ -64,3 +64,6 @@ target_link_libraries(rmqamqpt PUBLIC
     rmqt
 )
 target_include_directories(rmqamqpt PUBLIC .)
+
+target_compile_definitions(rmqamqpt PRIVATE
+    RMQCPP_MAX_HEADER_DEPTH=${RMQCPP_MAX_HEADER_DEPTH})

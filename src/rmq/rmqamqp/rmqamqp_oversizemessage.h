@@ -26,15 +26,23 @@ namespace rmqamqp {
 
 class OversizeMessage {
   public:
-    OversizeMessage(bsl::uint64_t bodySize, const rmqt::Properties& properties);
+    enum Reason { BODY_TOO_LARGE, HEADERS_TOO_DEEP };
 
+    OversizeMessage(Reason reason,
+                    bsl::uint64_t bodySize,
+                    const rmqt::Properties& properties);
+
+    Reason reason() const { return d_reason; }
     bsl::uint64_t bodySize() const { return d_bodySize; }
     const rmqt::Properties& properties() const { return d_properties; }
 
   private:
+    Reason d_reason;
     bsl::uint64_t d_bodySize;
     rmqt::Properties d_properties;
 }; // class OversizeMessage
+
+bsl::ostream& operator<<(bsl::ostream& os, OversizeMessage::Reason reason);
 
 bsl::ostream& operator<<(bsl::ostream& os, const OversizeMessage& message);
 

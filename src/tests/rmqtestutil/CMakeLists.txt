@@ -8,6 +8,7 @@ add_library(rmqtestutil
     rmqtestutil_mockresolver.t.cpp
     rmqtestutil_mockretryhandler.t.cpp
     rmqtestutil_mocktimerfactory.cpp
+    rmqtestutil_nestedfieldtable.cpp
     rmqtestutil_replayframe.cpp
     rmqtestutil_savethreadid.cpp
     rmqtestutil_timedmetric.cpp

@@ -17,6 +17,7 @@
 
 #include <rmqamqpt_constants.h>
 #include <rmqamqpt_contentheader.h>
+#include <rmqamqpt_fieldvalue.h>
 #include <rmqamqpt_heartbeat.h>
 #include <rmqamqpt_method.h>
 #include <rmqamqpt_types.h>
@@ -119,6 +120,16 @@ bool Framer::isContentInProgress(uint16_t channel) const
                d_channelDiscardRemaining.end();
 }
 
+void Framer::discardContent(rmqamqp::Message* receiveMessage,
+                            uint16_t channel,
+                            const OversizeMessage& message)
+{
+    if (message.bodySize() > 0) {
+        d_channelDiscardRemaining[channel] = message.bodySize();
+    }
+    receiveMessage->assignTo<OversizeMessage>(message);
+}
+
 bool Framer::setMaxFrameSize(bsl::size_t maxSize)
 {
     if (maxSize <= rmqamqpt::Frame::frameOverhead()) {
@@ -172,13 +183,30 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
             }
 
             rmqamqpt::ContentHeader contentHeader;
-            if (!rmqamqpt::ContentHeader::decode(
-                    &contentHeader, frame.payload(), frame.payloadLength())) {
+            const rmqamqpt::Types::DecodeResult decodeResult =
+                rmqamqpt::ContentHeader::decode(
+                    &contentHeader, frame.payload(), frame.payloadLength());
+            if (decodeResult == rmqamqpt::Types::MALFORMED) {
                 BALL_LOG_ERROR
                     << "Failed to decode content header for channel: "
                     << frame.channel()
                     << ". payloadLength: " << frame.payloadLength();
                 return CHANNEL_EXCEPTION;
+            }
+
+            if (decodeResult == rmqamqpt::Types::NESTED_TOO_DEEP) {
+                BALL_LOG_ERROR << "Discarding content with headers nested "
+                                  "more than "
+                               << rmqamqpt::FieldValueUtil::maxNestingDepth()
+                               << " levels deep, on channel ["
+                               << frame.channel() << "].";
+                discardContent(
+                    receiveMessage,
+                    frame.channel(),
+                    OversizeMessage(OversizeMessage::HEADERS_TOO_DEEP,
+                                    contentHeader.bodySize(),
+                                    contentHeader.properties().toProperties()));
+                return OK;
             }
 
             if (contentHeader.bodySize() > k_MAX_CONTENT_BODY_SIZE) {
@@ -187,10 +215,11 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
                                << ", which exceeds the maximum of "
                                << k_MAX_CONTENT_BODY_SIZE << ", on channel ["
                                << frame.channel() << "].";
-                d_channelDiscardRemaining[frame.channel()] =
-                    contentHeader.bodySize();
-                receiveMessage->assignTo<OversizeMessage>(
-                    OversizeMessage(contentHeader.bodySize(),
+                discardContent(
+                    receiveMessage,
+                    frame.channel(),
+                    OversizeMessage(OversizeMessage::BODY_TOO_LARGE,
+                                    contentHeader.bodySize(),
                                     contentHeader.properties().toProperties()));
                 return OK;
             }

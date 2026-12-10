@@ -16,7 +16,6 @@
 // rmqamqp_receivechannel.cpp   -*-C++-*-
 #include <rmqamqp_receivechannel.h>
 
-#include <rmqamqp_framer.h>
 #include <rmqamqp_metrics.h>
 #include <rmqamqpt_basicconsume.h>
 #include <rmqamqpt_basicdeliver.h>
@@ -1049,10 +1048,8 @@ void ReceiveChannel::processOversizeMessage(const OversizeMessage& message)
     }
 
     BALL_LOG_ERROR << "Rejecting delivery " << deliveryTag
-                   << " without requeue on " << channelDebugName()
-                   << ": content body of size " << message.bodySize()
-                   << " exceeds the maximum of "
-                   << Framer::maxContentBodySize();
+                   << " without requeue on " << channelDebugName() << ": "
+                   << message;
     d_metricPublisher->publishCounter(
         "oversized_messages_rejected", 1, getMetricTags());
 

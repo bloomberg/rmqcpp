@@ -22,6 +22,7 @@
 #include <bsl_limits.h>
 #include <bsl_memory.h>
 #include <bsl_vector.h>
+#include <bslmf_assert.h>
 
 namespace BloombergLP {
 namespace rmqamqpt {
@@ -41,6 +42,66 @@ BSLMF_ASSERT(sizeof(bdlt::EpochUtil::TimeT64) == 8);
 BSLMF_ASSERT(bsl::numeric_limits<float>::is_iec559);
 BSLMF_ASSERT(bsl::numeric_limits<double>::is_iec559);
 #endif
+
+namespace {
+
+const int k_MAX_NESTING_DEPTH = RMQCPP_MAX_HEADER_DEPTH;
+BSLMF_ASSERT(RMQCPP_MAX_HEADER_DEPTH >= 3 && RMQCPP_MAX_HEADER_DEPTH <= 128);
+
+bool fieldTableExceedsNestingDepth(const rmqt::FieldTable& table, int depth);
+bool fieldArrayExceedsNestingDepth(const rmqt::FieldArray& array, int depth);
+
+bool fieldValueExceedsNestingDepth(const rmqt::FieldValue& value, int depth)
+{
+    if (value.is<bsl::shared_ptr<rmqt::FieldTable> >()) {
+        const bsl::shared_ptr<rmqt::FieldTable>& table =
+            value.the<bsl::shared_ptr<rmqt::FieldTable> >();
+        return table && fieldTableExceedsNestingDepth(*table, depth);
+    }
+    if (value.is<bsl::shared_ptr<rmqt::FieldArray> >()) {
+        const bsl::shared_ptr<rmqt::FieldArray>& array =
+            value.the<bsl::shared_ptr<rmqt::FieldArray> >();
+        return array && fieldArrayExceedsNestingDepth(*array, depth);
+    }
+    return false;
+}
+
+bool fieldTableExceedsNestingDepth(const rmqt::FieldTable& table, int depth)
+{
+    if (depth > k_MAX_NESTING_DEPTH) {
+        return true;
+    }
+    for (rmqt::FieldTable::const_iterator it = table.begin(); it != table.end();
+         ++it) {
+        if (fieldValueExceedsNestingDepth(it->second, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool fieldArrayExceedsNestingDepth(const rmqt::FieldArray& array, int depth)
+{
+    if (depth > k_MAX_NESTING_DEPTH) {
+        return true;
+    }
+    for (rmqt::FieldArray::const_iterator it = array.begin(); it != array.end();
+         ++it) {
+        if (fieldValueExceedsNestingDepth(*it, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+int FieldValueUtil::maxNestingDepth() { return k_MAX_NESTING_DEPTH; }
+
+bool FieldValueUtil::exceedsMaxNestingDepth(const rmqt::FieldTable& table)
+{
+    return fieldTableExceedsNestingDepth(table, 0);
+}
 
 bsl::size_t FieldValueUtil::encodedSize(const rmqt::FieldValue& fv)
 {
