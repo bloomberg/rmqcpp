@@ -526,8 +526,10 @@ TEST(Methods_BasicProperties, FromMessage)
         "myMessageId");
     rmqamqpt::BasicProperties basicProps(msg.properties());
 
-    EXPECT_THAT(basicProps.propertyFlags(), Eq(0x1000 | 0x0080));
-    EXPECT_FALSE(basicProps.headers());
+    // 0x2000 is the headers flag: every rmqt::Message carries
+    // rmqt::MessageInternal::k_GUID_HEADER.
+    EXPECT_THAT(basicProps.propertyFlags(), Eq(0x2000 | 0x1000 | 0x0080));
+    EXPECT_TRUE(basicProps.headers());
     EXPECT_FALSE(basicProps.contentType());
     EXPECT_FALSE(basicProps.contentEncoding());
     EXPECT_THAT(basicProps.deliveryMode().value(),

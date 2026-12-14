@@ -17,6 +17,7 @@
 #define INCLUDED_RMQAMQP_MESSAGESTORE
 
 #include <rmqt_message.h>
+#include <rmqt_messageinternal.h>
 
 #include <ball_log.h>
 #include <bdlb_guid.h>
@@ -40,6 +41,21 @@
 
 namespace BloombergLP {
 namespace rmqamqp {
+
+/// The guid a stored message is indexed by. Specialised for `rmqt::Message`
+/// so the store does not go through the deprecated `Message::guid()`.
+template <typename Msg>
+struct StoredGuid {
+    static bdlb::Guid get(const Msg& message) { return message.guid(); }
+};
+
+template <>
+struct StoredGuid<rmqt::Message> {
+    static bdlb::Guid get(const rmqt::Message& message)
+    {
+        return rmqt::MessageInternal::guid(message);
+    }
+};
 
 template <typename Msg>
 class MessageStore {
@@ -71,6 +87,9 @@ class MessageStore {
     /// Remove all the messages till specified delivery-tag from the store and
     /// return those messages
     MessageList removeUntil(uint64_t deliveryTag);
+
+    /// Empty the store, returning everything it held in delivery-tag order
+    MessageList removeAll();
 
     void swap(MessageStore& messageStore);
 
@@ -126,7 +145,8 @@ bool MessageStore<Msg>::insert(uint64_t deliveryTag, const Msg& message)
         d_deliveryTagToMsg.emplace(
             deliveryTag, bsl::make_pair(message, bdlt::CurrentTime::utc()));
     if (!ret.second) {
-        if (message.guid() != (ret.first)->second.first.guid()) {
+        if (StoredGuid<Msg>::get(message) !=
+            StoredGuid<Msg>::get((ret.first)->second.first)) {
             BALL_LOG_FATAL << "Different message already present in the store "
                               "with same delivery-tag"
                            << "\nMessage inside the store: "
@@ -139,14 +159,13 @@ bool MessageStore<Msg>::insert(uint64_t deliveryTag, const Msg& message)
     }
 
     bsl::pair<typename GuidToMessageMap::iterator, bool> guidRc =
-        d_guidToMsg.insert(bsl::make_pair(message.guid(), ret.first));
+        d_guidToMsg.insert(
+            bsl::make_pair(StoredGuid<Msg>::get(message), ret.first));
 
     if (!guidRc.second) {
-        BALL_LOG_ERROR << "Duplicate message id (" << message.guid()
-                       << ") received from broker with "
-                          "different deliveryTags [r"
+        BALL_LOG_ERROR << "Duplicate guid with different deliveryTags [r"
                        << deliveryTag << ":s" << guidRc.first->second->first
-                       << "]";
+                       << "] for " << message;
     }
 
     d_latestTagTilNow = bsl::max(d_latestTagTilNow, deliveryTag);
@@ -193,7 +212,7 @@ bool MessageStore<Msg>::remove(uint64_t deliveryTag,
     *message    = it->second.first;
     *insertTime = it->second.second;
     d_deliveryTagToMsg.erase(it);
-    d_guidToMsg.erase(message->guid());
+    d_guidToMsg.erase(StoredGuid<Msg>::get(*message));
     return true;
 }
 
@@ -216,10 +235,21 @@ MessageStore<Msg>::removeUntil(uint64_t deliveryTag)
         d_deliveryTagToMsg.cbegin();
     for (; (it != d_deliveryTagToMsg.cend()) && (it->first <= deliveryTag);
          ++it) {
-        d_guidToMsg.erase(it->second.first.guid());
+        d_guidToMsg.erase(StoredGuid<Msg>::get(it->second.first));
         removedMessages.push_back(*it);
     }
     d_deliveryTagToMsg.erase(d_deliveryTagToMsg.cbegin(), it);
+
+    return removedMessages;
+}
+
+template <typename Msg>
+typename MessageStore<Msg>::MessageList MessageStore<Msg>::removeAll()
+{
+    MessageList removedMessages(d_deliveryTagToMsg.cbegin(),
+                                d_deliveryTagToMsg.cend());
+    d_deliveryTagToMsg.clear();
+    d_guidToMsg.clear();
 
     return removedMessages;
 }

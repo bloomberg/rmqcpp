@@ -39,5 +39,6 @@ add_custom_target(test_integration
         test_integration_multithread_consumer
         test_integration_exit_both
         test_integration_rmqapitests
+        test_integration_producer
         test_queue_delete
 )

@@ -39,7 +39,8 @@ class MessageWithRoute {
     const bsl::string& routingKey() const { return d_routingKey; }
     rmqt::Mandatory::Value mandatory() const { return d_mandatory; }
 
-    const bdlb::Guid guid() const { return d_message.guid(); }
+    const bdlb::Guid guid() const;
+
     bsl::size_t payloadSize() const { return d_message.payloadSize(); }
 
   private:

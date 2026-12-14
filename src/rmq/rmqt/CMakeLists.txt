@@ -14,6 +14,7 @@ add_library(rmqt OBJECT
     rmqt_future.cpp
     rmqt_hosthealthconfig.cpp
     rmqt_message.cpp
+    rmqt_messageinternal.cpp
     rmqt_mutualsecurityparameters.cpp
     rmqt_plaincredentials.cpp
     rmqt_properties.cpp

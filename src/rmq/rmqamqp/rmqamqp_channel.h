@@ -140,6 +140,10 @@ class Channel : public bsl::enable_shared_from_this<Channel> {
 
     void ready();
 
+    /// Report a condition the application needs to know about, which
+    /// reconnecting cannot resolve.
+    void reportError(const bsl::string& error, int code) const;
+
     // Callback for writes
     static void onCloseOkWritten(const bsl::weak_ptr<Channel>& weakSelf,
                                  size_t closeOkLifetimeId);

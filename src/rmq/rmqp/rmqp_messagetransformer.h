@@ -77,7 +77,8 @@ struct TransformHeader {
 ///
 /// A transformation may add its own headers, conventionally named
 /// `sdk.transform.<name>.<header>`. It must not add or remove the `k_ORDER`
-/// or marker headers, which the library manages.
+/// or marker headers, which the library manages. `sdk.guid` is also the
+/// library's, and is rewritten before the message goes on the wire.
 class MessageTransformer {
   public:
     virtual ~MessageTransformer() {};

@@ -535,6 +535,11 @@ void Channel::ready()
         "channel_ready", 1, getVHostAndChannelTags());
 }
 
+void Channel::reportError(const bsl::string& error, int code) const
+{
+    d_retryHandler->errorCallback()(error, code);
+}
+
 void Channel::open()
 {
     if (d_permanentlyClosing) {

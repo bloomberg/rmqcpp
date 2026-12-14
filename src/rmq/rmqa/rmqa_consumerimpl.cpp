@@ -23,6 +23,7 @@
 #include <rmqp_messagetransformer.h>
 #include <rmqt_envelope.h>
 #include <rmqt_message.h>
+#include <rmqt_messageinternal.h>
 #include <rmqt_queue.h>
 #include <rmqt_result.h>
 #include <rmqt_topologyupdate.h>
@@ -176,8 +177,8 @@ void ConsumerImpl::handleMessage(
         &threadPoolHandleMessage, consumerWeakPtr, message, envelope));
 
     if (rc != 0) {
-        BALL_LOG_ERROR << "Couldn't enqueue thread pool job for message "
-                       << message.guid() << " (return code " << rc
+        BALL_LOG_ERROR << "Couldn't enqueue thread pool job for " << message
+                       << " (return code " << rc
                        << "). This message will NEVER be delivered to the "
                           "application and won't ever be acknowledged.";
     }
@@ -332,7 +333,8 @@ ConsumerImpl::unpackTransformations(rmqt::Message& dstMessage,
     }
 
     properties.headers->erase(rmqp::TransformHeader::k_ORDER);
-    dstMessage = rmqt::Message(rawData, properties);
+    dstMessage = rmqt::MessageInternal::rebuild(
+        rawData, properties, rmqt::MessageInternal::guid(srcMessage));
     return rmqt::TransformState::OK;
 }
 
@@ -359,8 +361,8 @@ void ConsumerImpl::threadPoolHandleMessage(
             consumer->unpackTransformations(untransformedMsg, message);
         if (transformState != rmqt::TransformState::NONE &&
             transformState != rmqt::TransformState::OK) {
-            BALL_LOG_ERROR << "Failed to undo transformations to message "
-                           << message.guid() << ": "
+            BALL_LOG_ERROR << "Failed to undo transformations to " << message
+                           << ": "
                            << rmqt::TransformState::toString(transformState);
             // Deliver the message as received, flagged on the envelope
             untransformedMsg = message;
