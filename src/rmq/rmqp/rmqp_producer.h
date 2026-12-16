@@ -81,6 +81,10 @@ class Producer {
                                const rmqt::ConfirmResponse&)>
         ConfirmationCallback;
 
+    // CLASS METHODS
+    /// Return the name of `status`
+    static const char* toString(SendStatus status);
+
     // CREATORS
     virtual ~Producer();
 
