@@ -147,7 +147,7 @@ class ProducerImpl : public rmqp::Producer {
     ProducerImpl& operator=(const ProducerImpl&) BSLS_KEYWORD_DELETED;
 
     bool registerUniqueCallback(
-        const bdlb::Guid& guid,
+        const rmqt::Message& message,
         const rmqp::Producer::ConfirmationCallback& confirmCallback);
 
     /// Return a copy of `message` which owns its header table, having offered

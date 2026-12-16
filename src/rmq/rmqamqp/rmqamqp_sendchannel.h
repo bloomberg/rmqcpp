@@ -106,6 +106,10 @@ class SendChannel : public Channel {
     callbackMessages(const MessageStore<MessageWithRoute>::MessageList& confs,
                      const rmqt::ConfirmResponse& confirmResponse);
 
+    /// Fail every outstanding publish through its confirm callback and
+    /// report the cause through the error callback
+    void failOutstandingPublishes();
+
     const char* channelType() const BSLS_KEYWORD_OVERRIDE;
 
   private:

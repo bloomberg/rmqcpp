@@ -73,9 +73,8 @@ class Producer {
     ///
     /// If transformers are registered (see `addTransformer`), the callback
     /// receives the message as published: its payload is transformed (e.g.
-    /// compressed) and it carries the `rmqp::TransformHeader` headers. If
-    /// `messageId` is not a GUID, its `guid()` also differs from the message
-    /// passed to `send`, so correlate on `messageId`.
+    /// compressed) and it carries the `rmqp::TransformHeader` headers. Its
+    /// `guid()` and `messageId` are those of the message passed to `send`.
     typedef bsl::function<void(const rmqt::Message&,
                                const bsl::string& routingKey,
                                const rmqt::ConfirmResponse&)>

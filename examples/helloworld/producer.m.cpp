@@ -93,7 +93,7 @@ int main(int argc, char** argv)
                 // and/or raise an alarm for investigation - your message is not
                 // delivered to all (or perhaps any) of the queues it was
                 // intended for.
-                std::cerr << "Message not confirmed: " << message.guid()
+                std::cerr << "Message not confirmed: " << message.messageId()
                           << " for routing key " << routingKey << " "
                           << response << "\n";
             }
@@ -101,12 +101,12 @@ int main(int argc, char** argv)
 
     if (sendResult != rmqp::Producer::SENDING) {
         if (sendResult == rmqp::Producer::DUPLICATE) {
-            std::cerr << "Failed to send message: " << message.guid()
-                      << " because an identical GUID is already outstanding\n";
+            std::cerr << "Failed to send message: " << message.messageId()
+                      << " because this message is already outstanding\n";
         }
         else {
-            std::cerr << "Unknown send failure for message: " << message.guid()
-                      << "\n";
+            std::cerr << "Unknown send failure for message: "
+                      << message.messageId() << "\n";
         }
         return 1;
     }

@@ -14,6 +14,7 @@
 // limitations under the License.
 
 #include <rmqa_messageguard.h>
+#include <rmqt_messageinternal.h>
 
 #include <rmqp_consumer.h>
 
@@ -77,25 +78,19 @@ MessageGuard::~MessageGuard()
 {
     if (d_state == READY) {
         BALL_LOG_ERROR << "Unresolved message, explicitly rejecting with "
-                          "requeue. Message guid: "
-                       << d_message.guid()
-                       << ", payload size: " << d_message.payloadSize();
+                          "requeue. "
+                       << d_message;
         try {
             d_ackCallback(rmqt::ConsumerAck(
                 d_envelope, rmqt::ConsumerAck::REJECT_REQUEUE_TRUE));
         }
         catch (bsl::exception& e) {
-            BALL_LOG_ERROR
-                << "Exception thrown when implicitly acking. Message guid: "
-                << d_message.guid()
-                << ", payload size: " << d_message.payloadSize() << "Exception "
-                << e.what();
+            BALL_LOG_ERROR << "Exception thrown when implicitly acking. "
+                           << d_message << " Exception " << e.what();
         }
         catch (...) {
-            BALL_LOG_ERROR
-                << "Exception thrown when implicitly acking. Message guid: "
-                << d_message.guid()
-                << ", payload size: " << d_message.payloadSize();
+            BALL_LOG_ERROR << "Exception thrown when implicitly acking. "
+                           << d_message;
         }
     }
 }
@@ -156,7 +151,9 @@ bsl::ostream& operator<<(bsl::ostream& os, const MessageGuard& mg)
         default:
             break;
     }
-    return os << "MessageGuard [" << mg.d_message.guid() << "] " << state;
+    return os << "MessageGuard [guid="
+              << rmqt::MessageInternal::guid(mg.d_message)
+              << " messageId=" << mg.d_message.messageId() << "] " << state;
 }
 
 } // namespace rmqa

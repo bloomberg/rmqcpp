@@ -31,7 +31,12 @@ target_include_directories(rmq PUBLIC $<INSTALL_INTERFACE:include> $<BUILD_INTER
 target_include_directories(rmq PUBLIC $<INSTALL_INTERFACE:include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/rmqa>)
 
 
+set(RMQ_PRIVATE_HEADERS
+    ${CMAKE_CURRENT_SOURCE_DIR}/rmqt/rmqt_messageinternal.h
+)
+
 file(GLOB RMQ_PUBLIC_HEADERS rmqa/*h rmqp/*h rmqt/*h)
+list(REMOVE_ITEM RMQ_PUBLIC_HEADERS ${RMQ_PRIVATE_HEADERS})
 set_target_properties(rmq PROPERTIES PUBLIC_HEADER "${RMQ_PUBLIC_HEADERS}")
 
 install(
