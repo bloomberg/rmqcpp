@@ -27,6 +27,7 @@
 #include <bsl_memory.h>
 #include <bsl_optional.h>
 #include <bsl_vector.h>
+#include <bsls_assert.h>
 
 namespace BloombergLP {
 namespace rmqp {
@@ -158,12 +159,14 @@ class ConsumerConfig {
     }
 
     /// \param transform A message transformer to be undone for each
-    ///        message received by the consumer. Multiple transformers will be
-    ///        called in the inverse order, i.e. the last transformer in
-    ///        added is applied first.
+    ///        message received by the consumer, in the reverse of the order
+    ///        the producer applied them. The behavior is undefined if it is
+    ///        null. Creating the consumer fails if its name does not pass
+    ///        rmqp::TransformHeader::validateNames, e.g. is repeated.
     ConsumerConfig&
     addTransformer(const bsl::shared_ptr<rmqp::MessageTransformer>& transformer)
     {
+        BSLS_ASSERT(transformer);
         d_transformers.push_back(transformer);
         return *this;
     }

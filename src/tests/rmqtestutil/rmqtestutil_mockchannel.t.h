@@ -46,6 +46,7 @@ noopWriteCallback(const bsl::shared_ptr<rmqamqp::Message>&,
 }
 
 inline void noopHungCallback() {}
+inline void noopPermanentlyClosedCallback(const rmqamqp::Channel&) {}
 inline void noopHungTimerCallback(rmqio::Timer::InterruptReason) {}
 
 class MockChannel : public rmqamqp::Channel {
@@ -61,20 +62,20 @@ class MockChannel : public rmqamqp::Channel {
               bsl::make_shared<MockMetricPublisher>(),
               "blankvhost",
               timerFactory->createWithCallback(&noopHungTimerCallback),
-              &noopHungCallback)
+              &noopHungCallback,
+              &noopPermanentlyClosedCallback)
     , d_timerFactory(timerFactory)
     {
     }
 
     MOCK_METHOD0(open, void());
-    MOCK_METHOD1(reset, Channel::CleanupIndicator(bool));
+    MOCK_METHOD1(reset, void(bool));
     MOCK_METHOD4(close,
                  void(rmqamqpt::Constants::AMQPReplyCode,
                       bsl::string,
                       rmqamqpt::Constants::AMQPClassId,
                       rmqamqpt::Constants::AMQPMethodId));
-    MOCK_METHOD1(processReceived,
-                 Channel::CleanupIndicator(const rmqamqp::Message& message));
+    MOCK_METHOD1(processReceived, void(const rmqamqp::Message& message));
     MOCK_METHOD1(processBasicMethod, void(const rmqamqpt::BasicMethod& basic));
     MOCK_METHOD1(processConfirmMethod,
                  void(const rmqamqpt::ConfirmMethod& confirm));
@@ -95,7 +96,9 @@ class MockReceiveChannel : public rmqamqp::ReceiveChannel {
             bsl::make_shared<rmqtestutil::MockTimerFactory>(),
         const rmqt::ConsumerConfig& consumerConfig =
             rmqt::ConsumerConfig(rmqt::ConsumerConfig::generateConsumerTag(),
-                                 100))
+                                 100),
+        const rmqamqp::Channel::PermanentlyClosedCallback& onPermanentlyClosed =
+            &noopPermanentlyClosedCallback)
     : rmqamqp::ReceiveChannel(
           rmqt::Topology(),
           &noopWriteCallback,
@@ -106,6 +109,7 @@ class MockReceiveChannel : public rmqamqp::ReceiveChannel {
           ackQueue,
           timerFactory->createWithCallback(&noopHungTimerCallback),
           &noopHungCallback,
+          onPermanentlyClosed,
           false)
     , d_timerFactory(timerFactory)
     {
@@ -116,14 +120,13 @@ class MockReceiveChannel : public rmqamqp::ReceiveChannel {
     MOCK_METHOD0(waitForReady, rmqt::Future<>());
     MOCK_METHOD0(gracefulClose, void());
     MOCK_METHOD0(open, void());
-    MOCK_METHOD1(reset, Channel::CleanupIndicator(bool));
+    MOCK_METHOD1(reset, void(bool));
     MOCK_METHOD4(close,
                  void(rmqamqpt::Constants::AMQPReplyCode,
                       bsl::string,
                       rmqamqpt::Constants::AMQPClassId,
                       rmqamqpt::Constants::AMQPMethodId));
-    MOCK_METHOD1(processReceived,
-                 Channel::CleanupIndicator(const rmqamqp::Message& message));
+    MOCK_METHOD1(processReceived, void(const rmqamqp::Message& message));
     MOCK_METHOD3(consume,
                  rmqt::Result<>(const rmqt::QueueHandle&,
                                 const MessageCallback& onNewMessage,
@@ -161,6 +164,7 @@ class MockUpdateReceiveChannel : public rmqamqp::ReceiveChannel {
           ackQueue,
           timerFactory->createWithCallback(&noopHungTimerCallback),
           &noopHungCallback,
+          &noopPermanentlyClosedCallback,
           false)
     , d_timerFactory(timerFactory)
     {
@@ -176,7 +180,9 @@ class MockSendChannel : public rmqamqp::SendChannel {
         const bsl::shared_ptr<rmqio::RetryHandler>& retryHandler =
             bsl::make_shared<MockRetryHandler>(),
         const bsl::shared_ptr<rmqtestutil::MockTimerFactory>& timerFactory =
-            bsl::make_shared<rmqtestutil::MockTimerFactory>())
+            bsl::make_shared<rmqtestutil::MockTimerFactory>(),
+        const rmqamqp::Channel::PermanentlyClosedCallback& onPermanentlyClosed =
+            &noopPermanentlyClosedCallback)
     : rmqamqp::SendChannel(
           rmqt::Topology(),
           bsl::make_shared<rmqt::Exchange>("exchange"),
@@ -185,21 +191,21 @@ class MockSendChannel : public rmqamqp::SendChannel {
           bsl::make_shared<MockMetricPublisher>(),
           "blankvhost",
           timerFactory->createWithCallback(&noopHungTimerCallback),
-          &noopHungCallback)
+          &noopHungCallback,
+          onPermanentlyClosed)
     , d_timerFactory(timerFactory)
     {
     }
 
     MOCK_METHOD0(waitForReady, rmqt::Future<>());
     MOCK_METHOD0(open, void());
-    MOCK_METHOD1(reset, Channel::CleanupIndicator(bool));
+    MOCK_METHOD1(reset, void(bool));
     MOCK_METHOD4(close,
                  void(rmqamqpt::Constants::AMQPReplyCode,
                       bsl::string,
                       rmqamqpt::Constants::AMQPClassId,
                       rmqamqpt::Constants::AMQPMethodId));
-    MOCK_METHOD1(processReceived,
-                 Channel::CleanupIndicator(const rmqamqp::Message& message));
+    MOCK_METHOD1(processReceived, void(const rmqamqp::Message& message));
     MOCK_METHOD3(publishMessage,
                  void(const rmqt::Message&,
                       const bsl::string&,
@@ -224,7 +230,8 @@ class MockUpdateSendChannel : public rmqamqp::SendChannel {
           bsl::make_shared<MockMetricPublisher>(),
           "blankvhost",
           timerFactory->createWithCallback(&noopHungTimerCallback),
-          &noopHungCallback)
+          &noopHungCallback,
+          &noopPermanentlyClosedCallback)
     , d_timerFactory(timerFactory)
     {
         ready();

@@ -39,6 +39,8 @@
 #include <gtest/gtest.h>
 
 #include <bsl_iostream.h>
+#include <bsl_string.h>
+#include <bsl_vector.h>
 
 using namespace BloombergLP;
 using namespace rmqamqp;
@@ -267,6 +269,85 @@ TEST_F(ConnectionTests, CreateConsumer)
 
     // Then
     EXPECT_TRUE(result);
+}
+
+namespace {
+class NamedTransformer : public rmqp::MessageTransformer {
+  public:
+    explicit NamedTransformer(const bsl::string& name)
+    : d_name(name)
+    {
+    }
+
+    rmqt::Result<bool> transform(bsl::shared_ptr<bsl::vector<uint8_t> >&,
+                                 rmqt::Properties&) BSLS_KEYWORD_OVERRIDE
+    {
+        return rmqt::Result<bool>(bsl::make_shared<bool>(true));
+    }
+
+    rmqt::Result<> inverseTransform(bsl::shared_ptr<bsl::vector<uint8_t> >&,
+                                    rmqt::Properties&) BSLS_KEYWORD_OVERRIDE
+    {
+        return rmqt::Result<>();
+    }
+
+    bsl::string name() const BSLS_KEYWORD_OVERRIDE { return d_name; }
+
+  private:
+    bsl::string d_name;
+};
+} // namespace
+
+TEST_F(ConnectionTests, CreateConsumerRejectsInvalidTransformers)
+{
+    bsl::shared_ptr<rmqamqp::Connection> mockCon = createMockConnection();
+    bsl::shared_ptr<rmqp::Connection> connection(
+        rmqa::ConnectionImpl::make(mockCon,
+                                   d_eventLoop,
+                                   d_threadPool,
+                                   d_onError,
+                                   d_endpoint,
+                                   d_tunables,
+                                   d_consumerFactory,
+                                   d_producerFactory));
+    d_eventLoop.start();
+
+    struct {
+        const char* first;
+        const char* second;
+        const char* error;
+    } cases[] = {
+        {"valid", "", "must not be empty"},
+        {"valid", "a,b", "may only contain"},
+        {"valid", "compression.alg", "may only contain"},
+        {"valid", "a b", "may only contain"},
+        {"same", "same", "listed more than once"},
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        rmqt::ConsumerConfig config(d_consumerTag, d_prefetchCount);
+        config.addTransformer(
+            bsl::make_shared<NamedTransformer>(cases[i].first));
+        config.addTransformer(
+            bsl::make_shared<NamedTransformer>(cases[i].second));
+
+        rmqt::Result<rmqp::Consumer> result = connection->createConsumer(
+            d_topology.topology(), d_queue, d_onMessage, config);
+
+        ASSERT_FALSE(result) << cases[i].error;
+        EXPECT_THAT(result.error(), HasSubstr(cases[i].error));
+    }
+
+    // Marker header names must fit in an AMQP short string
+    rmqt::ConsumerConfig config(d_consumerTag, d_prefetchCount);
+    config.addTransformer(
+        bsl::make_shared<NamedTransformer>(bsl::string(241, 'a')));
+    config.addTransformer(
+        bsl::make_shared<NamedTransformer>(bsl::string(242, 'b')));
+    rmqt::Result<rmqp::Consumer> result = connection->createConsumer(
+        d_topology.topology(), d_queue, d_onMessage, config);
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), HasSubstr("longer than 241 characters"));
 }
 
 TEST_F(ConnectionTests, CreateProducer)

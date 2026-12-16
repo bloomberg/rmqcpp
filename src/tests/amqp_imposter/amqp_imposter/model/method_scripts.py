@@ -41,6 +41,5 @@ def match_rules(
     return tuple(
         rule
         for rule in script
-        if type(rule.when) is type(when)
-        and mu.unify(rule.when.method, when.method) is not None
+        if type(rule.when) is type(when) and mu.unifiable(rule.when.method, when.method)
     )

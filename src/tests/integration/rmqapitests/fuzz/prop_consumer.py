@@ -18,64 +18,105 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from amqp_imposter.control.client import Transcript, pb
-from amqp_imposter.control.client.transcript_util import (
-    format_line_name,
-    format_proto_message,
+from amqp_imposter.control.client import (
+    Transcript,
+    format_method,
+    pattern_matches,
+    pb,
 )
 
 from .prop_general import (
     PropertyViolation,
+    Settlement,
     check_recovers_within,
     client_stop_index,
     event_and_method,
-    matches_event_method,
-    settled_tags,
+    is_channel_invalidated,
+    tags_settled_by,
 )
 from .runner import ImposterCapture
 
+type SettlementPattern = (
+    pb.BasicAckPattern | pb.BasicNackPattern | pb.BasicRejectPattern
+)
 
-def delivery_ack_indices(transcript: Transcript) -> Iterator[int]:
-    unsettled: frozenset[int] = frozenset()
+
+def expected_settlements(deliver: pb.BasicDeliver) -> tuple[SettlementPattern, ...]:
+    return (
+        pb.BasicAckPattern(),
+        pb.BasicNackPattern(requeue=True),
+        pb.BasicRejectPattern(requeue=True),
+    )
+
+
+def is_expected_settlement(deliver: pb.BasicDeliver, settlement: Settlement) -> bool:
+    return any(
+        pattern_matches(pattern, settlement)
+        for pattern in expected_settlements(deliver)
+    )
+
+
+def list_delivery_settlements(
+    transcript: Transcript,
+) -> Iterator[tuple[pb.BasicDeliver, Settlement, pb.TranscriptLine]]:
+    unsettled: dict[int, pb.BasicDeliver] = {}
+    highest_settled_tag = 0
 
     for line in transcript:
         match event_and_method(line):
-            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.ChannelOpen()) | (
-                pb.TRANSCRIPT_EVENT_METHOD_INGRESS | pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
+            case (pb.TRANSCRIPT_EVENT_METHOD_EGRESS, pb.BasicDeliver() as deliver):
+                unsettled[deliver.delivery_tag] = deliver
+            case (
+                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
+                pb.BasicAck() | pb.BasicNack() | pb.BasicReject() as settlement,
+            ):
+                settled = tags_settled_by(frozenset(unsettled), settlement)
+                highest_settled_tag = max((highest_settled_tag, *settled))
+                for tag in sorted(settled):
+                    yield unsettled.pop(tag), settlement, line
+            case (
+                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
                 pb.ChannelClose() | pb.ConnectionClose(),
             ):
-                unsettled = frozenset()
-            case (pb.TRANSCRIPT_EVENT_METHOD_EGRESS, pb.BasicDeliver(delivery_tag=tag)):
-                unsettled |= {tag}
-            case (
-                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
-                pb.BasicAck(delivery_tag=tag, multiple=multiple),
-            ):
-                acked = settled_tags(unsettled, tag, multiple)
-                yield from [line.index] * len(acked)
-                unsettled -= acked
-            case (
-                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
-                pb.BasicNack(delivery_tag=tag, multiple=multiple),
-            ):
-                unsettled -= settled_tags(unsettled, tag, multiple)
-            case (pb.TRANSCRIPT_EVENT_METHOD_INGRESS, pb.BasicReject(delivery_tag=tag)):
-                unsettled -= {tag}
+                for tag in sorted(unsettled):
+                    if tag <= highest_settled_tag:
+                        requeue = pb.BasicReject(delivery_tag=tag, requeue=True)
+                        yield unsettled[tag], requeue, line
+
+        if is_channel_invalidated(line):
+            unsettled = {}
+            highest_settled_tag = 0
 
 
-def check_expected_requeue(
-    capture: ImposterCapture, requeue: bool
-) -> PropertyViolation | None:
-    for line in capture.transcript:
+def list_delivery_ack_indices(transcript: Transcript) -> Iterator[int]:
+    return (
+        line.index
+        for _, settlement, line in list_delivery_settlements(transcript)
+        if isinstance(settlement, pb.BasicAck)
+    )
+
+
+def filter_delivery_indices_by_settlement(
+    transcript: Transcript, settlement: Settlement
+) -> Iterator[int]:
+    for line in transcript:
         match event_and_method(line):
             case (
-                pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
-                (pb.BasicNack() | pb.BasicReject()) as method,
-            ) if method.requeue != requeue:
-                return PropertyViolation(
-                    f"{format_line_name(line)} with requeue={method.requeue}",
-                    line.index,
-                )
+                pb.TRANSCRIPT_EVENT_METHOD_EGRESS,
+                pb.BasicDeliver() as deliver,
+            ) if is_expected_settlement(deliver, settlement):
+                yield line.index
+
+
+def check_expected_settlements(capture: ImposterCapture) -> PropertyViolation | None:
+    for deliver, settlement, line in list_delivery_settlements(capture.transcript):
+        if not is_expected_settlement(deliver, settlement):
+            return PropertyViolation(
+                f"Settled delivery_tag={deliver.delivery_tag} "
+                f"as {format_method(settlement)!r}: "
+                f"expected one of {list(map(format_method, expected_settlements(deliver)))}",
+                line.index,
+            )
 
     return None
 
@@ -94,7 +135,7 @@ def check_consumes(
             ) != expected:
                 # TODO we could generalise this check if we expose more in perftest
                 return PropertyViolation(
-                    f"Consumed {format_proto_message(consume)!r}: "
+                    f"Consumed with {format_method(consume)!r}: "
                     f"expected queue={queue!r}, no_ack=false, x-priority={priority}",
                     line.index,
                 )
@@ -118,7 +159,7 @@ def check_qos_before_consuming(
                 prior_qos != expected_qos
             ):
                 return PropertyViolation(
-                    f"Missed QoS before consuming: {format_proto_message(expected_qos)!r}",
+                    f"Missed {format_method(expected_qos)!r} before consuming",
                     line.index,
                 )
 
@@ -128,14 +169,15 @@ def check_qos_before_consuming(
 def check_delivery_count(
     capture: ImposterCapture, messages: int
 ) -> PropertyViolation | None:
-    deliveries = sum(
-        matches_event_method(line, pb.TRANSCRIPT_EVENT_METHOD_EGRESS, pb.BasicDeliver)
-        for line in capture.transcript
+    deliveries = len(
+        tuple(filter_delivery_indices_by_settlement(capture.transcript, pb.BasicAck()))
     )
 
     if deliveries < messages:
         return PropertyViolation(
-            f"Got {deliveries} deliveries: expected >={messages}", None
+            f"Got {deliveries} deliveries expecting {format_method(pb.BasicAck())!r}: "
+            f"expected >={messages}",
+            None,
         )
 
     return None
@@ -144,7 +186,7 @@ def check_delivery_count(
 def check_ack_count(
     capture: ImposterCapture, minimum: int, maximum: int
 ) -> PropertyViolation | None:
-    ack_indices = tuple(delivery_ack_indices(capture.transcript))
+    ack_indices = tuple(list_delivery_ack_indices(capture.transcript))
 
     if len(ack_indices) < minimum:
         return PropertyViolation(
@@ -162,12 +204,9 @@ def check_ack_count(
 def check_consumer_recovers_within(
     capture: ImposterCapture, messages: int
 ) -> PropertyViolation | None:
-    delivery_indices = (
-        line.index
-        for line in capture.transcript
-        if matches_event_method(
-            line, pb.TRANSCRIPT_EVENT_METHOD_EGRESS, pb.BasicDeliver
-        )
+    i_stop = client_stop_index(
+        capture.transcript,
+        filter_delivery_indices_by_settlement(capture.transcript, pb.BasicAck()),
+        messages,
     )
-    i_stop = client_stop_index(capture.transcript, delivery_indices, messages)
     return check_recovers_within(capture.transcript, i_stop)

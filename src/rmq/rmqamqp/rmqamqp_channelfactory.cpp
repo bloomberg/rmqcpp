@@ -38,7 +38,8 @@ bsl::shared_ptr<ReceiveChannel> ChannelFactory::createReceiveChannel(
     const bsl::string& vhost,
     const bsl::shared_ptr<rmqt::ConsumerAckQueue>& ackQueue,
     const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-    const Channel::HungChannelCallback& connErrorCb)
+    const Channel::HungChannelCallback& connErrorCb,
+    const Channel::PermanentlyClosedCallback& onPermanentlyClosed)
 {
     const bool channelPausedOnOpen =
         d_receiveChannelOnOpenState == PAUSED ||
@@ -68,6 +69,7 @@ bsl::shared_ptr<ReceiveChannel> ChannelFactory::createReceiveChannel(
                                             ackQueue,
                                             hungProgressTimer,
                                             connErrorCb,
+                                            onPermanentlyClosed,
                                             channelPausedOnOpen);
 }
 
@@ -79,7 +81,8 @@ bsl::shared_ptr<SendChannel> ChannelFactory::createSendChannel(
     const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
     const bsl::string& vhost,
     const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-    const Channel::HungChannelCallback& connErrorCb)
+    const Channel::HungChannelCallback& connErrorCb,
+    const Channel::PermanentlyClosedCallback& onPermanentlyClosed)
 {
     return bsl::make_shared<SendChannel>(topology,
                                          exchange,
@@ -88,7 +91,8 @@ bsl::shared_ptr<SendChannel> ChannelFactory::createSendChannel(
                                          metricPublisher,
                                          vhost,
                                          hungProgressTimer,
-                                         connErrorCb);
+                                         connErrorCb,
+                                         onPermanentlyClosed);
 }
 
 void ChannelFactory::setReceiveChannelOnOpenState(

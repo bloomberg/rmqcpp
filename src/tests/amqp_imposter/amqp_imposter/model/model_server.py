@@ -49,6 +49,9 @@ class ModelServer:
                 self.model_state = model_state
                 return None
 
+    def receive_hard_disconnect(self) -> None:
+        self.model_state = transition_receive.apply_hard_disconnect(self.model_state)
+
     def receive(self, method: m.Method) -> m.Method | ms.Unrepresentable:
         if m.is_method_pattern(method):
             return ms.Unrepresentable(method)
@@ -143,3 +146,6 @@ class ModelServer:
 
     def sendables(self) -> tuple[m.Method, ...]:
         return mb.sendables(self.model_state)
+
+    def negotiated_tunables(self) -> no.Tunables | None:
+        return ms.negotiated_tunables(self.model_state.connection_state)

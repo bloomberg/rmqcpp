@@ -14,6 +14,7 @@
 # limitations under the License.
 
 import asyncio
+import math
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
@@ -23,6 +24,20 @@ from .session import Session, SocketAction, SocketClose, SocketWrite
 HOST = "127.0.0.1"
 EPHEMERAL_PORT = 0
 READ_BYTES = 64 * 1024
+
+
+def server_heartbeat_period_s(heartbeat_interval_s: int) -> float:
+    if heartbeat_interval_s == 0:
+        return math.inf
+
+    return heartbeat_interval_s / 2
+
+
+def client_heartbeat_timeout_s(heartbeat_interval_s: int) -> float:
+    if heartbeat_interval_s == 0:
+        return math.inf
+
+    return heartbeat_interval_s * 2
 
 
 @dataclass(slots=True)
@@ -91,13 +106,10 @@ class AmqpServer:
         return False
 
     async def timebound_read(
-        self, reader: asyncio.StreamReader, time_s: float
+        self, reader: asyncio.StreamReader, deadline: float
     ) -> bytes | None:
-        if time_s <= 0.0:
-            return None
-
         try:
-            async with asyncio.timeout(time_s):
+            async with asyncio.timeout_at(deadline):
                 return await reader.read(READ_BYTES)
         except TimeoutError:
             return None
@@ -108,26 +120,43 @@ class AmqpServer:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         loop = asyncio.get_running_loop()
-        idle = self.session.config.idle_millis / 1_000.0
-        deadline = loop.time() + idle
+
+        idle_s = self.session.config.idle_millis / 1_000.0
+
+        t_idle_last = loop.time()
+        t_hearts_last = loop.time()
+        t_ingress_last = loop.time()
 
         while True:
-            match await self.timebound_read(reader, deadline - loop.time()):
+            heart_s = self.session.effective_tunables().heartbeat
+
+            t_idle_next = t_idle_last + idle_s
+            t_hearts_next = t_hearts_last + server_heartbeat_period_s(heart_s)
+            t_heartc_next = t_ingress_last + client_heartbeat_timeout_s(heart_s)
+
+            deadline = min(t_idle_next, t_hearts_next, t_heartc_next)
+
+            match await self.timebound_read(reader, deadline):
+                case None if deadline == t_heartc_next:
+                    actions = self.session.on_client_heartbeat_deadline()
+                case None if deadline == t_hearts_next:
+                    t_hearts_last = loop.time()
+                    actions = self.session.on_server_heartbeat_deadline()
                 case None:
+                    t_idle_last = loop.time()
                     actions = self.session.on_idle()
-                    refreshed = True
                 case b"":  # EOF
                     return
                 case chunk:
+                    t_ingress_last = loop.time()
                     before = self.session.total_ingress_methods
                     actions = self.session.on_ingress(chunk)
-                    refreshed = self.session.total_ingress_methods > before
+
+                    if self.session.total_ingress_methods > before:
+                        t_idle_last = t_ingress_last
 
             if await self.do_actions(actions, writer):
                 return
-
-            if refreshed:
-                deadline = loop.time() + idle
 
     async def serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter

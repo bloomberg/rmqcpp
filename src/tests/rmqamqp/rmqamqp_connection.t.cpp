@@ -33,6 +33,7 @@
 #include <rmqt_consumerack.h>
 #include <rmqt_consumerackbatch.h>
 #include <rmqt_consumerconfig.h>
+#include <rmqt_credentials.h>
 #include <rmqt_fieldvalue.h>
 #include <rmqt_plaincredentials.h>
 #include <rmqt_simpleendpoint.h>
@@ -65,6 +66,28 @@ namespace {
 BALL_LOG_SET_NAMESPACE_CATEGORY("RMQAMQP.CONNECTION.TESTS")
 
 const char* TEST_VHOST = "vhostname";
+
+/// Credentials for a mechanism other than PLAIN, to prove the mechanism
+/// sent in Connection.Start-ok comes from the credentials object.
+class CustomCredentials : public rmqt::Credentials {
+  public:
+    CustomCredentials(const bsl::string& mechanism, const bsl::string& response)
+    : d_mechanism(mechanism)
+    , d_response(response)
+    {
+    }
+
+    bsl::string formatCredentials() BSLS_KEYWORD_OVERRIDE { return d_response; }
+
+    bsl::string authenticationMechanism() BSLS_KEYWORD_OVERRIDE
+    {
+        return d_mechanism;
+    }
+
+  private:
+    bsl::string d_mechanism;
+    bsl::string d_response;
+};
 
 void noOpOnError(const bsl::string&, int) {}
 
@@ -264,19 +287,20 @@ class MockChannelFactory : public rmqamqp::ChannelFactory {
     {
     }
 
-    MOCK_METHOD9(createReceiveChannel,
-                 bsl::shared_ptr<ReceiveChannel>(
-                     const rmqt::Topology&,
-                     const Channel::AsyncWriteCallback&,
-                     const bsl::shared_ptr<rmqio::RetryHandler>&,
-                     const bsl::shared_ptr<rmqp::MetricPublisher>&,
-                     const rmqt::ConsumerConfig&,
-                     const bsl::string&,
-                     const bsl::shared_ptr<rmqt::ConsumerAckQueue>&,
-                     const bsl::shared_ptr<rmqio::Timer>&,
-                     const Channel::HungChannelCallback&));
+    MOCK_METHOD10(createReceiveChannel,
+                  bsl::shared_ptr<ReceiveChannel>(
+                      const rmqt::Topology&,
+                      const Channel::AsyncWriteCallback&,
+                      const bsl::shared_ptr<rmqio::RetryHandler>&,
+                      const bsl::shared_ptr<rmqp::MetricPublisher>&,
+                      const rmqt::ConsumerConfig&,
+                      const bsl::string&,
+                      const bsl::shared_ptr<rmqt::ConsumerAckQueue>&,
+                      const bsl::shared_ptr<rmqio::Timer>&,
+                      const Channel::HungChannelCallback&,
+                      const Channel::PermanentlyClosedCallback&));
 
-    MOCK_METHOD8(createSendChannel,
+    MOCK_METHOD9(createSendChannel,
                  bsl::shared_ptr<SendChannel>(
                      const rmqt::Topology&,
                      const bsl::shared_ptr<rmqt::Exchange>&,
@@ -285,7 +309,8 @@ class MockChannelFactory : public rmqamqp::ChannelFactory {
                      const bsl::shared_ptr<rmqp::MetricPublisher>&,
                      const bsl::string&,
                      const bsl::shared_ptr<rmqio::Timer>&,
-                     const Channel::HungChannelCallback&));
+                     const Channel::HungChannelCallback&,
+                     const Channel::PermanentlyClosedCallback&));
 
     bool d_mockReceiveChannelCreated;
     bool d_mockSendChannelCreated;
@@ -305,6 +330,24 @@ ACTION_P(ReceiveChannelCreated, channelFactory)
 ACTION_P(SendChannelCreated, channelFactory)
 {
     (channelFactory.get())->d_mockSendChannelCreated = true;
+}
+
+ACTION(CreateSendChannelWithClosedCallback)
+{
+    return bsl::make_shared<NiceMock<MockSendChannel> >(
+        bsl::make_shared<MockRetryHandler>(),
+        bsl::make_shared<MockTimerFactory>(),
+        arg8);
+}
+
+ACTION(CreateReceiveChannelWithClosedCallback)
+{
+    return bsl::make_shared<NiceMock<MockReceiveChannel> >(
+        arg6,
+        bsl::make_shared<MockRetryHandler>(),
+        bsl::make_shared<MockTimerFactory>(),
+        arg4,
+        arg9);
 }
 
 ACTION_P(DefaultAsyncWrite, mockConnectptr)
@@ -418,7 +461,7 @@ class ConnectionTests : public ::testing::Test {
     StrictMock<rmqamqp::Connection::ConnectedCallback> d_onConnectCb;
 
     bsl::shared_ptr<rmqt::SimpleEndpoint> d_endpoint;
-    bsl::shared_ptr<rmqt::PlainCredentials> d_credentials;
+    bsl::shared_ptr<rmqt::Credentials> d_credentials;
 
     bsl::shared_ptr<MockConnection> d_connection;
 
@@ -483,43 +526,58 @@ class ConnectionTests : public ::testing::Test {
             Constants::PROTOCOL_HEADER_LENGTH));
     }
 
-    void expectHeaderAndStartFrames(
-        const rmqt::FieldTable& clientProperties =
-            generateDefaultClientProperties("test-connection"))
+    static bsl::vector<bsl::string> defaultSASLMechanisms()
     {
+        bsl::vector<bsl::string> mechanisms;
+        mechanisms.push_back("PLAIN");
+        mechanisms.push_back("AMQPLAIN");
+        return mechanisms;
+    }
 
-        expectHeader();
-
+    /// Queue the inbound Connection.Start advertising `mechanisms`.
+    void expectStartFrame(const bsl::vector<bsl::string>& mechanisms)
+    {
         const uint16_t channel = 0;
 
-        {
-            Frame startFrame;
-            rmqt::FieldTable ft;
-            ft["foo"] = rmqt::FieldValue(bsl::string("string"));
-            bsl::vector<bsl::string> mechanisms;
-            mechanisms.push_back("PLAIN");
-            mechanisms.push_back("AMQPLAIN");
-            bsl::vector<bsl::string> locales;
-            locales.push_back("en-US");
+        Frame startFrame;
+        rmqt::FieldTable ft;
+        ft["foo"] = rmqt::FieldValue(bsl::string("string"));
+        bsl::vector<bsl::string> locales;
+        locales.push_back("en-US");
 
-            ConnectionStart startMethod(0, 9, ft, mechanisms, locales);
-            Framer::makeMethodFrame(
-                &startFrame, channel, Method(ConnectionMethod(startMethod)));
-            d_replayFrame.pushInbound(
-                bsl::make_shared<SerializedFrame>(startFrame));
-        }
-        {
-            ConnectionStartOk startOkMethod(clientProperties,
-                                            Constants::AUTHENTICATION_MECHANISM,
-                                            bsl::string("\0guest\0guest", 12),
-                                            Constants::LOCALE);
-            Frame startOkFrame;
-            Framer::makeMethodFrame(&startOkFrame,
-                                    channel,
-                                    Method(ConnectionMethod(startOkMethod)));
-            d_replayFrame.pushOutbound(
-                bsl::make_shared<SerializedFrame>(startOkFrame));
-        }
+        ConnectionStart startMethod(0, 9, ft, mechanisms, locales);
+        Framer::makeMethodFrame(
+            &startFrame, channel, Method(ConnectionMethod(startMethod)));
+        d_replayFrame.pushInbound(
+            bsl::make_shared<SerializedFrame>(startFrame));
+    }
+
+    /// Queue the outbound Connection.Start-ok the client is expected to send.
+    void expectStartOkFrame(const rmqt::FieldTable& clientProperties,
+                            const bsl::string& mechanism,
+                            const bsl::string& response)
+    {
+        const uint16_t channel = 0;
+
+        ConnectionStartOk startOkMethod(
+            clientProperties, mechanism, response, Constants::LOCALE);
+        Frame startOkFrame;
+        Framer::makeMethodFrame(
+            &startOkFrame, channel, Method(ConnectionMethod(startOkMethod)));
+        d_replayFrame.pushOutbound(
+            bsl::make_shared<SerializedFrame>(startOkFrame));
+    }
+
+    void expectHeaderAndStartFrames(
+        const rmqt::FieldTable& clientProperties =
+            generateDefaultClientProperties("test-connection"),
+        const bsl::vector<bsl::string>& mechanisms = defaultSASLMechanisms())
+    {
+        expectHeader();
+        expectStartFrame(mechanisms);
+        expectStartOkFrame(clientProperties,
+                           Constants::AUTHENTICATION_MECHANISM,
+                           bsl::string("\0guest\0guest", 12));
     }
 
     void expectOpenFrame()
@@ -618,12 +676,10 @@ class ConnectionTests : public ::testing::Test {
     {
         EXPECT_CALL(*d_heartbeat, stop()).RetiresOnSaturation();
         if (d_channelFactory->d_mockReceiveChannelCreated) {
-            EXPECT_CALL(*d_receiveChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_receiveChannel, reset(false));
         }
         if (d_channelFactory->d_mockSendChannelCreated) {
-            EXPECT_CALL(*d_sendChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_sendChannel, reset(false));
         }
     }
 
@@ -631,12 +687,10 @@ class ConnectionTests : public ::testing::Test {
     {
         EXPECT_CALL(*d_heartbeat, stop());
         if (d_channelFactory->d_mockReceiveChannelCreated) {
-            EXPECT_CALL(*d_receiveChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_receiveChannel, reset(false));
         }
         if (d_channelFactory->d_mockSendChannelCreated) {
-            EXPECT_CALL(*d_sendChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_sendChannel, reset(false));
         }
 
         // Retry the connection because received unexpected frame
@@ -670,6 +724,64 @@ class ConnectionTests : public ::testing::Test {
         }
     }
 
+    /// Queue an inbound content header announcing `bodySize` body bytes.
+    /// No body frames follow it, so the content stays incomplete.
+    void expectInboundContentHeader(uint16_t channel, size_t bodySize)
+    {
+        const rmqt::Message message(
+            bsl::make_shared<bsl::vector<uint8_t> >(bodySize, 0));
+
+        d_replayFrame.pushInbound(bsl::make_shared<SerializedFrame>(
+            Framer::makeContentHeaderFrame(message, channel)));
+    }
+
+    /// Queue an inbound content body frame of `bodySize` bytes
+    void expectInboundContentBody(uint16_t channel, size_t bodySize)
+    {
+        const bsl::vector<uint8_t> payload(bodySize, 0);
+
+        d_replayFrame.pushInbound(bsl::make_shared<SerializedFrame>(
+            Framer::makeContentBodyFrame(&payload[0],
+                                         Frame::calculateFrameSize(bodySize),
+                                         bodySize,
+                                         channel)));
+    }
+
+    /// Queue an inbound empty frame carrying a type the protocol does not
+    /// define. Built by hand because the Framer only emits valid types.
+    void expectInboundUndefinedFrameType(uint16_t channel)
+    {
+        const uint8_t undefinedType = 7;
+
+        bsl::vector<uint8_t> raw;
+        raw.push_back(undefinedType);
+        raw.push_back(static_cast<uint8_t>(channel >> 8));
+        raw.push_back(static_cast<uint8_t>(channel & 0xFF));
+        raw.push_back(0); // payload length, four octets
+        raw.push_back(0);
+        raw.push_back(0);
+        raw.push_back(0);
+        raw.push_back(Constants::FRAME_END);
+
+        ASSERT_THAT(raw.size(), Eq(Frame::frameOverhead()));
+
+        d_replayFrame.pushInbound(
+            bsl::make_shared<SerializedFrame>(&raw[0], raw.size()));
+    }
+
+    /// Queue the outbound Connection.Close the client is expected to send
+    /// when it rejects a frame
+    void expectConnectionCloseFrame(Constants::AMQPReplyCode replyCode,
+                                    const bsl::string& replyText)
+    {
+        ConnectionClose closeMethod(replyCode, replyText);
+        Frame closeFrame;
+        Framer::makeMethodFrame(
+            &closeFrame, 0, Method(ConnectionMethod(closeMethod)));
+        d_replayFrame.pushOutbound(
+            bsl::make_shared<SerializedFrame>(closeFrame));
+    }
+
     bsl::shared_ptr<rmqamqp::Connection>
     createAndStartConnection(const bsl::string& name = "test-connection")
     {
@@ -678,6 +790,21 @@ class ConnectionTests : public ::testing::Test {
         conn->startFirstConnection(d_onConnectCb);
 
         return conn;
+    }
+
+    bsl::shared_ptr<rmqamqp::SendChannel>
+    createOpenSendChannel(const bsl::shared_ptr<rmqamqp::Connection>& conn)
+    {
+        EXPECT_CALL(*d_channelFactory,
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
+            .WillOnce(DoAll(SendChannelCreated(bsl::ref(d_channelFactory)),
+                            Return(d_sendChannel)));
+        EXPECT_CALL(*d_sendChannel, open());
+
+        return conn->createSendChannel(
+            rmqt::Topology(),
+            bsl::make_shared<rmqt::Exchange>("exchange"),
+            d_retryHandlerChannel);
     }
 };
 
@@ -733,6 +860,102 @@ TEST_F(ConnectionTests, HandshakeDoesNotLogCredentials)
     const bsl::string logged = logStream.str();
     EXPECT_THAT(logged, HasSubstr("response:<REDACTED>"));
     EXPECT_THAT(logged, Not(HasSubstr(bsl::string("\0guest\0guest", 12))));
+
+    EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+    expectShutdownCalls();
+}
+
+TEST_F(ConnectionTests, StartOkNotSentWhenMechanismUnsupported)
+{
+    // The broker offers only EXTERNAL, but our credentials are PLAIN, so no
+    // Start-ok may reach the wire. ReplayFrame::writeFrame asserts when the
+    // client writes a frame which was not queued as the next outbound one,
+    // so queueing nothing after the Start frame proves the PLAIN response is
+    // never transmitted.
+    expectHeader();
+
+    bsl::vector<bsl::string> mechanisms;
+    mechanisms.push_back("EXTERNAL");
+    expectStartFrame(mechanisms);
+
+    bsl::string errorText;
+    int errorCode = 0;
+    const rmqt::ErrorCallback recorder =
+        bdlf::BindUtil::bind(&recordError, &errorText, &errorCode, _1, _2);
+
+    EXPECT_CALL(*d_retryHandler, errorCallback())
+        .Times(1)
+        .WillOnce(ReturnRef(recorder));
+
+    resetExpectations();
+
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Reject the mechanism, disconnect, then reconnect successfully
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        expectShutdownCalls();
+    }
+
+    // 2. Process shutdown
+    d_eventLoop.run();
+
+    // The application is told why, rather than only seeing a silent retry
+    EXPECT_THAT(errorCode, Eq(Constants::NOT_IMPLEMENTED));
+    EXPECT_THAT(errorText, HasSubstr("PLAIN"));
+    EXPECT_THAT(errorText, HasSubstr("EXTERNAL"));
+}
+
+TEST_F(ConnectionTests, StartOkSentWhenMechanismAdvertisedAmongOthers)
+{
+    // PLAIN is offered, just not first in the list.
+    bsl::vector<bsl::string> mechanisms;
+    mechanisms.push_back("AMQPLAIN");
+    mechanisms.push_back("PLAIN");
+    mechanisms.push_back("EXTERNAL");
+
+    expectHeaderAndStartFrames(
+        generateDefaultClientProperties("test-connection"), mechanisms);
+    expectTuneFrames();
+    expectOpenFrames();
+    EXPECT_CALL(d_callbacks, onConnect(true));
+
+    bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+    d_eventLoop.run();
+
+    EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+    expectShutdownCalls();
+}
+
+TEST_F(ConnectionTests, StartOkUsesCredentialsMechanism)
+{
+    // The advertised mechanism must come from rmqt::Credentials, not from
+    // the hardcoded Constants::AUTHENTICATION_MECHANISM.
+    d_credentials =
+        bsl::make_shared<CustomCredentials>("MYMECH", "opaque-response");
+
+    expectHeader();
+
+    bsl::vector<bsl::string> mechanisms;
+    mechanisms.push_back("PLAIN");
+    mechanisms.push_back("MYMECH");
+    expectStartFrame(mechanisms);
+
+    expectStartOkFrame(generateDefaultClientProperties("test-connection"),
+                       "MYMECH",
+                       "opaque-response");
+    expectTuneFrames();
+    expectOpenFrames();
+    EXPECT_CALL(d_callbacks, onConnect(true));
+
+    bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+    d_eventLoop.run();
 
     EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
     expectShutdownCalls();
@@ -1097,7 +1320,7 @@ TEST_F(ConnectionTests, AddReceiveChannelWhenConnected)
         EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
 
         EXPECT_CALL(*d_channelFactory,
-                    createReceiveChannel(_, _, _, _, _, _, _, _, _))
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(ReceiveChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_receiveChannel)));
 
@@ -1133,7 +1356,7 @@ TEST_F(ConnectionTests, AddSendChannelWhenConnected)
         EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
 
         EXPECT_CALL(*d_channelFactory,
-                    createSendChannel(_, _, _, _, _, _, _, _))
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(SendChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_sendChannel)));
 
@@ -1151,6 +1374,175 @@ TEST_F(ConnectionTests, AddSendChannelWhenConnected)
     d_eventLoop.run();
 }
 
+TEST_F(ConnectionTests, ContentHeaderOnUnknownChannelClosesConnection)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // No channel has been created, so channel 1 is unknown. The header
+        // must be rejected before the framer buffers anything for it.
+        expectInboundContentHeader(1, 64 * 1024 * 1024);
+
+        expectConnectionCloseFrame(Constants::CHANNEL_ERROR,
+                                   "Received frame on unknown channel: 1");
+        expectCloseOkFrame(false);
+
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 2. Reject the frame, close and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 3. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ContentHeaderOnChannelZeroClosesConnection)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // Channel 0 is exempt from the unknown channel check, so content
+        // frames must be rejected on their own account
+        expectInboundContentHeader(0, 64 * 1024 * 1024);
+
+        expectConnectionCloseFrame(
+            Constants::UNEXPECTED_FRAME,
+            "Received unexpected frame channel=0 frameType=2");
+        expectCloseOkFrame(false);
+
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 2. Reject the frame, close and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 3. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, FramesFollowingARejectionAreDiscarded)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // A broker sends body frames straight after a content header, so the
+        // rejection has to cope with more frames arriving on the same unknown
+        // channel. Only the header may close the connection. The body which
+        // follows is discarded while the close is in flight.
+        expectInboundContentHeader(1, 4096);
+        expectConnectionCloseFrame(Constants::CHANNEL_ERROR,
+                                   "Received frame on unknown channel: 1");
+        expectInboundContentBody(1, 4096);
+
+        feedNextFrame();
+
+        // 2. Reject the header, which writes the close and feeds the body
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(conn->state(),
+                    Eq(rmqamqp::Connection::CONNECTION_CLOSE_SENT_RECONNECT));
+
+        expectCloseOkFrame(false);
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 3. Accept close-ok and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 4. Process shutdown
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, UndefinedFrameTypeOnChannelZeroClosesConnection)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+
+        // 1. Setup connection
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+
+        // Only method and heartbeat frames belong on channel 0, so a type
+        // the protocol does not define is rejected the same way content is
+        expectInboundUndefinedFrameType(0);
+
+        expectConnectionCloseFrame(
+            Constants::UNEXPECTED_FRAME,
+            "Received unexpected frame channel=0 frameType=7");
+        expectCloseOkFrame(false);
+
+        resetExpectations();
+        expectHandshakeFrames();
+
+        feedNextFrame();
+
+        // 2. Reject the frame, close and reconnect
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::CONNECTED));
+        expectShutdownCalls();
+    }
+
+    // 3. Process shutdown
+    d_eventLoop.run();
+}
+
 TEST_F(ConnectionTests, DisconnectTriggersChannelReset)
 {
     expectFirstHandshakeFrames();
@@ -1165,7 +1557,7 @@ TEST_F(ConnectionTests, DisconnectTriggersChannelReset)
         EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
 
         EXPECT_CALL(*d_channelFactory,
-                    createReceiveChannel(_, _, _, _, _, _, _, _, _))
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(ReceiveChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_receiveChannel)));
 
@@ -1205,6 +1597,145 @@ TEST_F(ConnectionTests, DisconnectTriggersChannelReset)
     d_eventLoop.run();
 }
 
+TEST_F(ConnectionTests, ChannelsResetOnceWhenCloseSent)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        bsl::shared_ptr<rmqamqp::SendChannel> channel =
+            createOpenSendChannel(conn);
+
+        EXPECT_CALL(*d_sendChannel, reset(false));
+
+        expectCloseFrame(false);
+        conn->close(&noopCloseHandler);
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(conn->state(),
+                    Eq(rmqamqp::Connection::CONNECTION_CLOSE_SENT_EXIT));
+        Mock::VerifyAndClearExpectations(d_sendChannel.get());
+
+        // reset exactly once
+        EXPECT_CALL(*d_sendChannel, reset(_)).Times(0);
+
+        expectCloseOkFrame(false);
+        feedNextFrame();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::DISCONNECTED));
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+        Mock::VerifyAndClearExpectations(d_sendChannel.get());
+
+        EXPECT_CALL(*d_sendChannel, reset(false)).Times(AnyNumber());
+    }
+
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ChannelFramesDiscardedAfterCloseSent)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        bsl::shared_ptr<rmqamqp::SendChannel> channel =
+            createOpenSendChannel(conn);
+        const uint16_t channelId =
+            conn->channelMap().getSendChannels().begin()->first;
+
+        EXPECT_CALL(*d_sendChannel, reset(false)).Times(AnyNumber());
+        EXPECT_CALL(*d_sendChannel, processReceived(_)).Times(0);
+
+        expectCloseFrame(false);
+        Frame ackFrame;
+        Framer::makeMethodFrame(
+            &ackFrame, channelId, Method(BasicMethod(BasicAck(1, false))));
+        d_replayFrame.pushInbound(bsl::make_shared<SerializedFrame>(ackFrame));
+        expectCloseOkFrame(false);
+
+        conn->close(&noopCloseHandler);
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        feedNextFrame();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_THAT(conn->state(), Eq(rmqamqp::Connection::DISCONNECTED));
+        EXPECT_THAT(d_replayFrame.getLength(), Eq(0));
+    }
+
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ClosedSendChannelRemovedOnGracefulClose)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_CALL(*d_channelFactory,
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
+            .WillOnce(CreateSendChannelWithClosedCallback());
+
+        bsl::shared_ptr<rmqamqp::SendChannel> channel = conn->createSendChannel(
+            rmqt::Topology(),
+            bsl::make_shared<rmqt::Exchange>("exchange"),
+            d_retryHandlerChannel);
+
+        channel->gracefulClose();
+
+        EXPECT_THAT(conn->channelMap().getSendChannels(), IsEmpty());
+
+        EXPECT_CALL(*d_heartbeat, stop()).RetiresOnSaturation();
+    }
+
+    d_eventLoop.run();
+}
+
+TEST_F(ConnectionTests, ClosedReceiveChannelRemovedOnGracefulClose)
+{
+    expectFirstHandshakeFrames();
+
+    {
+        bsl::shared_ptr<rmqamqp::Connection> conn = createAndStartConnection();
+        d_eventLoop.run();
+        d_eventLoop.restart();
+
+        EXPECT_CALL(*d_channelFactory,
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
+            .WillOnce(CreateReceiveChannelWithClosedCallback());
+
+        rmqt::ConsumerConfig consumerConfig(
+            rmqt::ConsumerConfig::generateConsumerTag(), 5);
+        bsl::shared_ptr<rmqamqp::ReceiveChannel> channel =
+            conn->createReceiveChannel(rmqt::Topology(),
+                                       d_retryHandlerChannel,
+                                       consumerConfig,
+                                       d_ackQueue);
+
+        channel->rmqamqp::Channel::gracefulClose();
+
+        EXPECT_THAT(conn->channelMap().getReceiveChannels(), IsEmpty());
+
+        EXPECT_CALL(*d_heartbeat, stop()).RetiresOnSaturation();
+    }
+
+    d_eventLoop.run();
+}
+
 TEST_F(ConnectionTests, handleAsyncWriteMessageSuccess)
 {
     expectFirstHandshakeFrames();
@@ -1220,7 +1751,7 @@ TEST_F(ConnectionTests, handleAsyncWriteMessageSuccess)
 
         rmqamqp::Channel::AsyncWriteCallback writeMsg;
         EXPECT_CALL(*d_channelFactory,
-                    createSendChannel(_, _, _, _, _, _, _, _))
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(SaveArg<2>(&writeMsg),
                             SendChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_sendChannel)));
@@ -1269,7 +1800,7 @@ TEST_F(ConnectionTests, handleAsyncWriteMessageFail)
 
         rmqamqp::Channel::AsyncWriteCallback writeMsg;
         EXPECT_CALL(*d_channelFactory,
-                    createSendChannel(_, _, _, _, _, _, _, _))
+                    createSendChannel(_, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(SaveArg<2>(&writeMsg),
                             SendChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_sendChannel)));
@@ -1290,9 +1821,7 @@ TEST_F(ConnectionTests, handleAsyncWriteMessageFail)
         EXPECT_CALL(d_callbacks, onWriteCompleteCb(_)).Times(0);
         EXPECT_THAT(d_replayFrame.getLength(), Ne(0));
         EXPECT_CALL(*d_heartbeat, stop()).Times(2);
-        EXPECT_CALL(*d_sendChannel, reset(false))
-            .Times(2)
-            .WillRepeatedly(Return(rmqamqp::Channel::KEEP));
+        EXPECT_CALL(*d_sendChannel, reset(false)).Times(2);
         EXPECT_CALL(*d_retryHandler, retry(_));
         writeMsg(msgPtr, d_onWriteCompleteCb);
 
@@ -1494,7 +2023,7 @@ TEST_F(ConnectionTests, PublishReconnectTimeMetric)
         d_eventLoop.restart();
 
         EXPECT_CALL(*d_channelFactory,
-                    createReceiveChannel(_, _, _, _, _, _, _, _, _))
+                    createReceiveChannel(_, _, _, _, _, _, _, _, _, _))
             .WillOnce(DoAll(ReceiveChannelCreated(bsl::ref(d_channelFactory)),
                             Return(d_receiveChannel)));
 
@@ -1550,12 +2079,10 @@ TEST_F(ConnectionTests, NoRetryIfDead)
 
         EXPECT_CALL(*d_heartbeat, stop()).Times(2);
         if (d_channelFactory->d_mockReceiveChannelCreated) {
-            EXPECT_CALL(*d_receiveChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_receiveChannel, reset(false));
         }
         if (d_channelFactory->d_mockSendChannelCreated) {
-            EXPECT_CALL(*d_sendChannel, reset(false))
-                .WillOnce(Return(rmqamqp::Channel::KEEP));
+            EXPECT_CALL(*d_sendChannel, reset(false));
         }
 
         // Retry the connection because received unexpected frame

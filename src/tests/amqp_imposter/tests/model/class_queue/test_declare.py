@@ -92,12 +92,27 @@ def test_bind_without_queue() -> None:
     assert subsets_any_sendable(server, m.QueueBindOk)
 
 
+@pytest.mark.xfail(strict=True, reason="last declared queue is not tracked yet")
+def test_bind_blank_queue_without_declare() -> None:
+    server = channelled()
+
+    receive_unwrap(server, m.QueueBind(queue=d.ShortStr(""), exchange=EXCHANGE))
+
+    assert not subsets_any_sendable(server, m.QueueBindOk)
+    assert error_replies_to(server, m.QueueBind) == channel_errors(
+        mf.ReplyCode.NOT_FOUND
+    ) | connection_errors(mf.ReplyCode.SYNTAX_ERROR)
+
+
 def test_declare_anonymous_queue() -> None:
     server = channelled()
 
     receive_unwrap(server, m.QueueDeclare(queue=d.ShortStr("")))
+    declare_ok = lookup_unique_sendable(server, m.QueueDeclareOk)
 
-    assert lookup_unique_sendable(server, m.QueueDeclareOk).queue
+    assert declare_ok.queue
+    # anonymously declared queues are always fresh
+    assert (declare_ok.message_count, declare_ok.consumer_count) == (0, 0)
 
 
 def test_no_declare_ok_if_nowait() -> None:

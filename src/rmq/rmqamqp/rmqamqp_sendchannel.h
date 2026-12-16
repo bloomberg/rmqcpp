@@ -49,7 +49,8 @@ class SendChannel : public Channel {
                 const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
                 const bsl::string& vhost,
                 const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-                const HungChannelCallback& connErrorCb);
+                const HungChannelCallback& connErrorCb,
+                const PermanentlyClosedCallback& onPermanentlyClosed);
 
     virtual ~SendChannel();
 
@@ -104,6 +105,10 @@ class SendChannel : public Channel {
     void
     callbackMessages(const MessageStore<MessageWithRoute>::MessageList& confs,
                      const rmqt::ConfirmResponse& confirmResponse);
+
+    /// Fail every outstanding publish through its confirm callback and
+    /// report the cause through the error callback
+    void failOutstandingPublishes();
 
     const char* channelType() const BSLS_KEYWORD_OVERRIDE;
 

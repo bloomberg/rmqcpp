@@ -138,7 +138,7 @@ class MessageGuard : public rmqp::MessageGuard {
 
   protected:
     /// Ready - not resolved yet
-    /// Invalid - ownership moved
+    /// Transferred - ownership moved
     /// Resolved - message (n)acked.
     enum State { READY, TRANSFERRED, RESOLVED };
 

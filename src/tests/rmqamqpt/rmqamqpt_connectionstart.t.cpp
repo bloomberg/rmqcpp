@@ -30,6 +30,22 @@ using namespace ::testing;
 
 TEST(ConnectionStart, Start_Breathing) { rmqamqpt::ConnectionStart s; }
 
+TEST(ConnectionStart, MechanismsAndLocalesJoinedIndependently)
+{
+    // The mechanisms list must not pick up the locales written before it.
+    bsl::vector<bsl::string> mechanisms;
+    mechanisms.push_back("PLAIN");
+    mechanisms.push_back("AMQPLAIN");
+    bsl::vector<bsl::string> locales;
+    locales.push_back("en-US");
+
+    const rmqamqpt::ConnectionStart startMethod(
+        0, 9, rmqt::FieldTable(), mechanisms, locales);
+
+    EXPECT_THAT(startMethod.mechanisms(), Eq("PLAIN AMQPLAIN"));
+    EXPECT_THAT(startMethod.locales(), Eq("en-US"));
+}
+
 TEST(ConnectionStart, OpenEncodeDecode)
 {
     rmqt::FieldTable ft;

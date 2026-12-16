@@ -81,6 +81,7 @@ class ReceiveChannel : public Channel {
         const bsl::shared_ptr<rmqt::ConsumerAckQueue>& ackQueue,
         const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
         const HungChannelCallback& connErrorCb,
+        const PermanentlyClosedCallback& onPermanentlyClosed,
         const bool channelPausedOnOpen);
 
     const rmqt::ConsumerConfig& consumerConfig() const;
@@ -163,6 +164,11 @@ class ReceiveChannel : public Channel {
     /// delivery
     void sendReject(uint64_t deliveryTag, bool requeue = true);
     void sendAckOrNack(const rmqamqpt::BasicMethod& basicMethod,
+                       uint64_t deliveryTag,
+                       bool multiple);
+    static void
+    onAckOrNackWritten(const bsl::weak_ptr<ReceiveChannel>& weakSelf,
+                       size_t ackLifetimeId,
                        uint64_t deliveryTag,
                        bool multiple);
 

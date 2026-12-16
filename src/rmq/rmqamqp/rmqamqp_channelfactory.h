@@ -54,7 +54,8 @@ class ChannelFactory {
         const bsl::string& vhost,
         const bsl::shared_ptr<rmqt::ConsumerAckQueue>& ackQueue,
         const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-        const Channel::HungChannelCallback& connErrorCb);
+        const Channel::HungChannelCallback& connErrorCb,
+        const Channel::PermanentlyClosedCallback& onPermanentlyClosed);
 
     virtual bsl::shared_ptr<SendChannel> createSendChannel(
         const rmqt::Topology& topology,
@@ -64,7 +65,8 @@ class ChannelFactory {
         const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
         const bsl::string& vhost,
         const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-        const Channel::HungChannelCallback& connErrorCb);
+        const Channel::HungChannelCallback& connErrorCb,
+        const Channel::PermanentlyClosedCallback& onPermanentlyClosed);
 
     void setReceiveChannelOnOpenState(
         const ChannelOnOpenState receiveChannelOnOpenState);

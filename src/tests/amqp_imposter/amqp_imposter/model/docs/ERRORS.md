@@ -54,3 +54,4 @@ There are also certain conditions on which the model will short-circuit for now 
 
 Known gaps:
 - Passive declares with no-wait still offer errors, although the spec says they have no effect
+- The current queue is not tracked, so a blank queue name in `queue.bind`, `basic.consume` or `basic.get` is accepted even if no queue was declared on the channel

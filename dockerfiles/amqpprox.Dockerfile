@@ -1,4 +1,4 @@
-FROM ubuntu:24.04 AS amqpprox_build_environment
+FROM ubuntu:26.04 AS amqpprox_build_environment
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -18,11 +18,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     socat \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python3 -m pip install --break-system-packages "conan>=2,<3"
-
 WORKDIR /source
 
 RUN git clone https://github.com/bloomberg/amqpprox.git /source
+
+RUN python3 -m pip install --break-system-packages --require-hashes -r buildfiles/conan/requirements.txt
 
 ENV BUILDDIR=/source/build
 ENV CONAN_USER_HOME=/source/build

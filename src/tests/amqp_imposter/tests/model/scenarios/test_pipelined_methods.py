@@ -21,6 +21,8 @@ from amqp_imposter.model import methods as m
 from ..helpers import (
     CONSUMER_TAG,
     EXCHANGE,
+    GRACEFUL_CHANNEL_CLOSE,
+    GRACEFUL_CONNECTION_CLOSE,
     QUEUE,
     ROUTING_KEY,
     channel_errors,
@@ -36,6 +38,7 @@ from ..helpers import (
     lookup_unique_sendable,
     publish,
     receive_unwrap,
+    reopen_channel,
     send_unwrap,
     subsets_any_sendable,
     tuned,
@@ -286,7 +289,8 @@ def test_send_nowait_error() -> None:
     send_unwrap(server, m.ChannelClose, reply_code=mf.ReplyCode.PRECONDITION_FAILED)
 
     # of course there's still ok even if the causing method was nowait
-    assert not isinstance(server.receive(m.ChannelCloseOk()), Unrepresentable)
+    receive_unwrap(server, m.ChannelCloseOk())
+    reopen_channel(server)
 
 
 def test_pipelined_declare_after_channel_open() -> None:
@@ -364,6 +368,33 @@ def test_nowait_declare_after_channel_open() -> None:
 def test_pipelined_channel_open_before_connection_open_ok() -> None:
     server = tuned()
 
-    receive_unwrap(server, m.ConnectionOpen(d.ShortStr("/")))
+    receive_unwrap(server, m.ConnectionOpen())
+    receive_unwrap(server, m.ChannelOpen())
+    receive_unwrap(server, m.QueueDeclare(queue=QUEUE))
 
-    assert isinstance(server.receive(m.ChannelOpen()), Unrepresentable)
+    assert not subsets_any_sendable(server, m.ChannelOpenOk)
+
+    send_unwrap(server, m.ConnectionOpenOk)
+    send_unwrap(server, m.ChannelOpenOk)
+
+    assert subsets_any_sendable(server, m.QueueDeclareOk, queue=QUEUE)
+
+
+def test_pipelined_open_and_close() -> None:
+    server = tuned()
+
+    receive_unwrap(server, m.ConnectionOpen())
+    receive_unwrap(server, m.ChannelOpen())
+    receive_unwrap(server, GRACEFUL_CHANNEL_CLOSE)
+    receive_unwrap(server, GRACEFUL_CONNECTION_CLOSE)
+
+    assert error_replies_to(server, m.ConnectionOpen)
+    assert not subsets_any_sendable(server, m.ChannelCloseOk)
+    assert not subsets_any_sendable(server, m.ConnectionCloseOk)
+
+    send_unwrap(server, m.ConnectionOpenOk)
+    send_unwrap(server, m.ChannelOpenOk)
+    send_unwrap(server, m.ChannelCloseOk)
+    send_unwrap(server, m.ConnectionCloseOk)
+
+    assert server.sendables() == ()

@@ -19,18 +19,38 @@
 
 namespace BloombergLP {
 namespace rmqt {
+
+const char* TransformState::toString(Value value)
+{
+    switch (value) {
+        case NONE:
+            return "NONE";
+        case OK:
+            return "OK";
+        case ERROR_TRANSFORM_FAILURE:
+            return "ERROR_TRANSFORM_FAILURE";
+        case ERROR_TRANSFORM_UNREGISTERED:
+            return "ERROR_TRANSFORM_UNREGISTERED";
+        case ERROR_TRANSFORM_INVALID_HEADER:
+            return "ERROR_TRANSFORM_INVALID_HEADER";
+    }
+    return "UNKNOWN";
+}
+
 Envelope::Envelope(uint64_t deliveryTag,
                    size_t channelLifetimeId,
                    const bsl::string& consumerTag,
                    const bsl::string& exchange,
                    const bsl::string& routingKey,
-                   bool redelivered)
+                   bool redelivered,
+                   TransformState::Value transformState)
 : d_deliveryTag(deliveryTag)
 , d_channelLifetimeId(channelLifetimeId)
 , d_consumerTag(consumerTag)
 , d_exchange(exchange)
 , d_routingKey(routingKey)
 , d_redelivered(redelivered)
+, d_transformState(transformState)
 {
 }
 bsl::ostream& operator<<(bsl::ostream& os, const rmqt::Envelope& envelope)
@@ -40,7 +60,9 @@ bsl::ostream& operator<<(bsl::ostream& os, const rmqt::Envelope& envelope)
        << ", consumerTag: " << envelope.consumerTag()
        << ", exchange: " << envelope.exchange()
        << ", routingKey: " << envelope.routingKey()
-       << ", redelivered: " << bsl::boolalpha << envelope.redelivered() << "]";
+       << ", redelivered: " << bsl::boolalpha << envelope.redelivered()
+       << ", transformState: "
+       << TransformState::toString(envelope.transformState()) << "]";
     return os;
 }
 

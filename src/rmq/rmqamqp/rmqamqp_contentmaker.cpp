@@ -15,9 +15,13 @@
 
 #include <rmqamqp_contentmaker.h>
 
+#include <rmqt_messageinternal.h>
+
 #include <rmqt_properties.h>
 
 #include <ball_log.h>
+#include <bdlb_guidutil.h>
+
 #include <bsl_algorithm.h>
 
 namespace BloombergLP {
@@ -39,7 +43,13 @@ bool ContentMaker::done() const { return d_remainingContentBytes <= 0; }
 
 rmqt::Message ContentMaker::message() const
 {
-    return rmqt::Message(d_body, d_header->properties().toProperties());
+    // A fresh guid, not the publisher's. This builds consumer deliveries as
+    // well as returned content, and a delivery which inherited the guid it
+    // was published under would collide with its own redelivery. The return
+    // path reads the header itself, in SendChannel::processMessage.
+    return rmqt::MessageInternal::rebuild(d_body,
+                                          d_header->properties().toProperties(),
+                                          bdlb::GuidUtil::generate());
 }
 
 ContentMaker::ReturnCode

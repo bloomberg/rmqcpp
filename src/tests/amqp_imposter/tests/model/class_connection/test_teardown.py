@@ -21,10 +21,13 @@ from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import methods as m
 
 from ..helpers import (
+    CHANNEL_CLOSING_STATES,
     CONNECTED_STATES,
     CONNECTING_STATES,
     DO_CONNECTION_CLOSE,
     GRACEFUL_CONNECTION_CLOSE,
+    GREETED_STATES,
+    QUEUE,
     DoTeardown,
     MakeServer,
     channelled,
@@ -34,6 +37,8 @@ from ..helpers import (
     consume,
     consuming,
     deliver,
+    error_replies_to,
+    greeted,
     lookup_sendables,
     message_content,
     publish,
@@ -96,6 +101,8 @@ def test_connection_close_requeues_unacked(close: DoTeardown) -> None:
     delivered = tuple(deliver(server, delivery_tag) for delivery_tag in (1, 2))
 
     close(server)
+    assert server.receive_protocol_header() is None
+    server.receive_hard_disconnect()
     reconnect(server)
     consume(server)
 
@@ -104,6 +111,26 @@ def test_connection_close_requeues_unacked(close: DoTeardown) -> None:
     assert {message_content(d) for d in redeliveries} == {
         message_content(d) for d in delivered
     }
+
+
+@pytest.mark.parametrize(
+    "make_server",
+    (
+        greeted,
+        *GREETED_STATES,
+        *CHANNEL_CLOSING_STATES,
+        closing_connection_from_client_and_server,
+        closed,
+    ),
+    ids=lambda b: b.__name__,
+)
+def test_hard_disconnect_owes_nothing(make_server: MakeServer) -> None:
+    server = make_server()
+    server.receive_hard_disconnect()
+
+    assert server.sendables() == ()
+
+    reconnect(server)
 
 
 def test_received_methods_discarded_after_connection_close() -> None:
@@ -144,6 +171,16 @@ def test_connection_close_destroys_everything() -> None:
     assert server.sendables() == ()
 
 
+def test_client_close_keeps_confirms() -> None:
+    server = confirming()
+
+    publish(server, mandatory=True)
+    receive_unwrap(server, GRACEFUL_CONNECTION_CLOSE)
+
+    assert subsets_any_sendable(server, m.BasicAck)
+    assert subsets_any_sendable(server, m.BasicReturn)
+
+
 def test_both_sides_close_connection_can_accept_close_ok() -> None:
     server = closing_connection_from_client_and_server()
     send_unwrap(server, m.ConnectionCloseOk)
@@ -167,10 +204,37 @@ def test_both_sides_close_connection_owes_close_ok() -> None:
 def test_client_close_owes_close_ok(make_server: MakeServer) -> None:
     server = make_server()
     receive_unwrap(server, GRACEFUL_CONNECTION_CLOSE)
+    closing = server.sendables()
     receive_unwrap(server, GRACEFUL_CONNECTION_CLOSE)
 
-    assert not subsets_any_sendable(server, m.ConnectionClose)
+    assert server.sendables() == closing
+    assert not subsets_any_sendable(
+        server,
+        m.ConnectionClose,
+        class_id=mf.UNPROMPTED_CLASS_ID,
+        method_id=mf.UNPROMPTED_METHOD_ID,
+    )
     assert isinstance(server.receive(m.ConnectionCloseOk()), Unrepresentable)
 
+
+def test_owed_replies_before_client_close() -> None:
+    server = consuming(prefetch_count=2)
+
+    delivered = deliver(server, 1)
+    receive_unwrap(server, m.QueueDeclare(queue=QUEUE))
+    receive_unwrap(server, GRACEFUL_CONNECTION_CLOSE)
+
+    assert error_replies_to(server, m.QueueDeclare)
+    assert not subsets_any_sendable(server, m.ConnectionCloseOk)
+
+    late = deliver(server, 2)
+    send_unwrap(server, m.QueueDeclareOk)
     send_unwrap(server, m.ConnectionCloseOk)
     reconnect(server)
+    consume(server)
+
+    redeliveries = lookup_sendables(server, m.BasicDeliver, redelivered=True)
+
+    assert {message_content(d) for d in redeliveries} == {
+        message_content(d) for d in (delivered, late)
+    }

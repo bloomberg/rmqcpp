@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from .domains import Long, Octet, Short, ShortStr
+from .domains import Octet, ShortStr
 
 PROTOCOL_MAJOR = Octet(0)
 PROTOCOL_MINOR = Octet(9)
@@ -47,10 +47,4 @@ DEFAULT_CONTENT_ENCODINGS = (ShortStr("gzip"), ShortStr("zstd"), ShortStr("ident
 
 DEFAULT_MECHANISMS = ("PLAIN",)
 DEFAULT_LOCALES = ("en_US",)
-DEFAULT_PUBLISHER_CONFIRMS = True
-DEFAULT_BASIC_NACK = True
-DEFAULT_CONSUMER_CANCEL_NOTIFY = True
-DEFAULT_CHANNEL_MAX = Short(2047)
-DEFAULT_FRAME_MAX = Long(131072)
-DEFAULT_HEARTBEAT = Short(0)
 DEFAULT_VHOST = ShortStr("/")

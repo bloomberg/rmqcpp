@@ -19,6 +19,8 @@ from amqp_imposter.model import (
     ModelServer,
     Unrepresentable,
 )
+from amqp_imposter.model import domains as d
+from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import methods as m
 
 from ..helpers import (
@@ -30,6 +32,7 @@ from ..helpers import (
     connected,
     greeted,
     lookup_unique_sendable,
+    opening,
     receive_unwrap,
     send_unwrap,
     start_ok_of,
@@ -66,9 +69,17 @@ def test_open_and_close() -> None:
 def test_start_has_capabilities() -> None:
     start = lookup_unique_sendable(greeted(), m.ConnectionStart)
 
-    assert start.publisher_confirms
-    assert start.basic_nack
-    assert start.consumer_cancel_notify
+    assert start.server_properties == mf.Table(
+        {
+            d.ShortStr("capabilities"): mf.Table(
+                {
+                    d.ShortStr("publisher_confirms"): True,
+                    d.ShortStr("basic.nack"): True,
+                    d.ShortStr("consumer_cancel_notify"): True,
+                }
+            )
+        }
+    )
 
 
 def test_start_is_alone_in_bag() -> None:
@@ -98,6 +109,22 @@ def test_reopen_connection(close: DoTeardown) -> None:
     server.receive_protocol_header()
 
     assert subsets_any_sendable(server, m.ConnectionStart)
+
+
+@pytest.mark.parametrize(
+    "method",
+    (
+        m.ConnectionStartOk(mechanism=d.ShortStr("PLAIN"), locale=d.ShortStr("en_US")),
+        m.ConnectionTuneOk(d.Short(2047), d.Long(131072), d.Short(0)),
+        m.ConnectionOpen(),
+        m.ConnectionCloseOk(),
+    ),
+    ids=lambda method: type(method).__name__,
+)
+def test_wrong_connection_method_for_handshake(method: m.Method) -> None:
+    server = opening()
+
+    assert isinstance(server.receive(method), Unrepresentable)
 
 
 def test_simultaneous_connections_raise() -> None:

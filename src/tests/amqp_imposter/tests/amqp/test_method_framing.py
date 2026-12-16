@@ -26,7 +26,7 @@ from amqp_imposter.amqp import method_framing as fr
 from amqp_imposter.model import domains as d
 from amqp_imposter.model import method_fields as mf
 from amqp_imposter.model import methods as m
-from tests.amqp.helpers import CONNECTION_START
+from tests.amqp.helpers import CONNECTION_START, MAX_BUFFER
 
 from ..helpers import concrete
 
@@ -60,15 +60,18 @@ B_PUBLISH = (
 
 
 def test_decode_protocol_header() -> None:
-    assert fr.decode(fr.PROTOCOL_HEADER_091, FRAME_MAX) == (
-        (fr.ProtocolHeader(fr.PROTOCOL_HEADER_091),),
-        b"",
+    assert fr.decode_one(fr.PROTOCOL_HEADER_091, FRAME_MAX, MAX_BUFFER) == (
+        fr.ProtocolHeader(fr.PROTOCOL_HEADER_091),
+        len(fr.PROTOCOL_HEADER_091),
     )
 
 
 def test_heartbeat_compose_decode_encode() -> None:
     assert fr.encode(fr.Heartbeat(), FRAME_MAX) == B_HEARTBEAT
-    assert fr.decode(B_HEARTBEAT, FRAME_MAX) == ((fr.Heartbeat(),), b"")
+    assert fr.decode_one(B_HEARTBEAT, FRAME_MAX, MAX_BUFFER) == (
+        fr.Heartbeat(),
+        len(B_HEARTBEAT),
+    )
 
 
 @pytest.mark.parametrize(
@@ -81,7 +84,7 @@ def test_heartbeat_compose_decode_encode() -> None:
 )
 def test_encodings(egress: fr.MethodOnChannel, encoded: bytes) -> None:
     assert fr.encode(egress, FRAME_MAX) == encoded
-    assert fr.decode(encoded, FRAME_MAX) == ((egress,), b"")
+    assert fr.decode_one(encoded, FRAME_MAX, MAX_BUFFER) == (egress, len(encoded))
 
 
 # fmt: off
@@ -90,13 +93,14 @@ def test_encodings(egress: fr.MethodOnChannel, encoded: bytes) -> None:
     (
         fr.MethodOnChannel(1, m.BasicAck(delivery_tag=d.LongLong(7), multiple=True)),
         fr.MethodOnChannel(1, m.ChannelOpenOk()),
-        fr.MethodOnChannel(0, m.ConnectionStart(version_major=d.Octet(0), version_minor=d.Octet(9), mechanisms=("PLAIN", "AMQPLAIN"), locales=("en_US",), publisher_confirms=True, basic_nack=True, consumer_cancel_notify=True,)),
+        fr.MethodOnChannel(0, m.ConnectionStart(version_major=d.Octet(0), version_minor=d.Octet(9), server_properties=mf.Table({d.ShortStr("capabilities"): mf.Table({d.ShortStr("basic.nack"): True})}), mechanisms=("PLAIN", "AMQPLAIN"), locales=("en_US",))),
         fr.MethodOnChannel(1, m.QueueDeclare(queue=d.ShortStr("q"), passive=False, durable=True, exclusive=False, auto_delete=False, no_wait=False, arguments=mf.Table({d.ShortStr("x-max-length"): d.SignedLongLong(10)}))),
         fr.MethodOnChannel(1, m.BasicDeliver(consumer_tag=d.ShortStr("ct"), delivery_tag=d.LongLong(1), redelivered=False, exchange=d.ShortStr("ex"), routing_key=d.ShortStr("rk"), properties=mf.MessageProperties(content_type=d.ShortStr("text/plain")), body=b"hi")),
     ),
 )
 def test_compose_decode_encode(egress: fr.MethodOnChannel) -> None:
-    assert fr.decode(fr.encode(egress, FRAME_MAX), FRAME_MAX) == ((egress,), b"")
+    encoded = fr.encode(egress, FRAME_MAX)
+    assert fr.decode_one(encoded, FRAME_MAX, MAX_BUFFER) == (egress, len(encoded))
 
 # fmt: on
 
@@ -107,29 +111,28 @@ def test_decode_in_increments() -> None:
     )
     buffer = fr.encode(ACK, FRAME_MAX) + fr.encode(other, FRAME_MAX)
 
-    initial_items, initial_carry = fr.decode(buffer, FRAME_MAX)
-    assert initial_items == (ACK, other)
-    assert initial_carry == b""
+    assert list(fr.decode_many(buffer, lambda: FRAME_MAX, MAX_BUFFER)) == [
+        (ACK, fr.encode(other, FRAME_MAX)),
+        (other, b""),
+    ]
 
     seen_items: list[fr.Ingress] = []
     carry = b""
     for byte in buffer:
-        items, carry = fr.decode(carry + bytes([byte]), FRAME_MAX)
-        seen_items.extend(items)
+        carry += bytes([byte])
+        for item, rest in fr.decode_many(carry, lambda: FRAME_MAX, MAX_BUFFER):
+            carry = rest
+            seen_items.append(item)
 
-    assert tuple(seen_items) == initial_items
-    assert carry == b""
+    assert seen_items == [ACK, other]
 
 
 def test_frame_remainder() -> None:
     encoded = fr.encode(PUBLISH, FRAME_MAX)
     i_cut = len(encoded) - 3
 
-    items, rest = fr.decode(encoded[:i_cut], FRAME_MAX)
-    assert items == ()
-    assert rest == encoded[:i_cut]
-
-    assert fr.decode(rest + encoded[i_cut:], FRAME_MAX) == ((PUBLISH,), b"")
+    assert fr.decode_one(encoded[:i_cut], FRAME_MAX, MAX_BUFFER)[0] is None
+    assert fr.decode_one(encoded, FRAME_MAX, MAX_BUFFER) == (PUBLISH, len(encoded))
 
 
 def test_frame_body_remainder() -> None:
@@ -145,7 +148,11 @@ def test_frame_body_remainder() -> None:
             body=b"x" * 5000,
         ),
     )
-    assert fr.decode(fr.encode(big, FRAME_MIN), FRAME_MAX) == ((big,), b"")
+    split = fr.encode(big, FRAME_MIN)
+    unsplit = fr.encode(big, 0)
+
+    assert fr.decode_one(split, FRAME_MAX, MAX_BUFFER) == (big, len(split))
+    assert fr.decode_one(unsplit, 0, MAX_BUFFER) == (big, len(unsplit))
 
 
 @pytest.mark.parametrize(
@@ -170,17 +177,27 @@ def test_frame_body_remainder() -> None:
     ),
 )
 def test_bad_frames(bad: bytes) -> None:
-    items, rest = fr.decode(bad, FRAME_MAX)
-    assert [type(one) for one in items] == [fr.Undecodable]
-    assert rest == b""
+    assert isinstance(fr.decode_one(bad, FRAME_MAX, MAX_BUFFER)[0], fr.Undecodable)
+
+
+def test_frame_max() -> None:
+    assert fr.decode_one(B_ACK, len(B_ACK), MAX_BUFFER) == (ACK, len(B_ACK))
+    assert isinstance(
+        fr.decode_one(B_ACK, len(B_ACK) - 1, MAX_BUFFER)[0], fr.Undecodable
+    )
+    assert isinstance(
+        fr.decode_one(B_ACK[: ps.FRAME_HEADER_SIZE], len(B_ACK) - 1, MAX_BUFFER)[0],
+        fr.Undecodable,
+    )
+    assert isinstance(
+        fr.decode_one(B_PUBLISH, len(B_ACK), MAX_BUFFER)[0], fr.Undecodable
+    )
 
 
 def test_buffer_maxed() -> None:
     huge = b"\x01\x00\x01" + (10_000_000).to_bytes(4, "big") + b"\x00" * 200
 
-    items, rest = fr.decode(huge, 100)
-    assert [type(one) for one in items] == [fr.Undecodable]
-    assert rest == b""
+    assert isinstance(fr.decode_one(huge, 0, 100)[0], fr.Undecodable)
 
 
 EMPTY_ON_THE_WIRE: dict[str, Any] = {
@@ -224,41 +241,20 @@ def has_field_domains(value: Any) -> bool:
 def test_every_kind_compose_decode_encode(kind: type[m.Method]) -> None:
     egress = fr.MethodOnChannel(1, concrete(kind, SEED))
     received = fr.MethodOnChannel(egress.channel, as_received(egress.method))
-    decoded = fr.decode(fr.encode(egress, FRAME_MAX), FRAME_MAX)
+    encoded = fr.encode(egress, FRAME_MAX)
+    decoded, len_consumed = fr.decode_one(encoded, FRAME_MAX, MAX_BUFFER)
 
-    assert decoded == ((received,), b"")
-    assert has_field_domains(decoded[0][0].method)
-
-
-CONNECTION_START_CAPABILITIES_OFF = replace(
-    CONNECTION_START,
-    publisher_confirms=False,
-    basic_nack=False,
-    consumer_cancel_notify=False,
-)
-
-
-def start_spec(capabilities: Any) -> Any:
-    spec = ps.Connection.Start(server_properties={fr.CAPABILITIES: capabilities})
-    spec.mechanisms, spec.locales = "PLAIN", "en_US"
-
-    return spec
-
-
-@pytest.mark.parametrize("capabilities", ("nonsense", 7, [], None), ids=repr)
-def test_unusable_capabilities_are_absent(capabilities: Any) -> None:
-    assert fr.from_pika(start_spec(capabilities)) == CONNECTION_START_CAPABILITIES_OFF
-
-
-def test_capabilities_are_read() -> None:
-    method = fr.from_pika(start_spec({fr.BASIC_NACK: True}))
-
-    assert method == replace(CONNECTION_START_CAPABILITIES_OFF, basic_nack=True)
+    assert (decoded, len_consumed) == (received, len(encoded))
+    assert isinstance(decoded, fr.MethodOnChannel)
+    assert has_field_domains(decoded.method)
 
 
 def test_absent_longstr_is_empty() -> None:
     assert fr.from_pika(ps.Connection.StartOk()) == m.ConnectionStartOk(
-        mechanism=d.ShortStr("PLAIN"), locale=d.ShortStr("en_US"), response=""
+        client_properties=mf.Table(),
+        mechanism=d.ShortStr("PLAIN"),
+        locale=d.ShortStr("en_US"),
+        response="",
     )
 
 
@@ -267,5 +263,5 @@ def test_absent_delimited_longstr_is_empty() -> None:
     spec.mechanisms, spec.locales = "", ""
 
     assert fr.from_pika(spec) == replace(
-        CONNECTION_START_CAPABILITIES_OFF, mechanisms=(), locales=()
+        CONNECTION_START, server_properties=mf.Table(), mechanisms=(), locales=()
     )

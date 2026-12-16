@@ -46,16 +46,7 @@ class ConsumerAck {
         /// `basic.reject` with requeue=false
         REJECT_REQUEUE_FALSE = 3,
         /// `basic.reject` with requeue=true
-        REJECT_REQUEUE_TRUE = 4,
-
-        /// \deprecated Use `NACK_REQUEUE_FALSE`. This name predates support
-        ///             for `basic.reject` and is misleading: it sends
-        ///             `basic.nack`, so the delivery is not counted as a
-        ///             failed attempt.
-        REJECT = NACK_REQUEUE_FALSE,
-        /// \deprecated Use `NACK_REQUEUE_TRUE`. This name predates support
-        ///             for `basic.reject`.
-        REQUEUE = NACK_REQUEUE_TRUE
+        REJECT_REQUEUE_TRUE = 4
     };
 
     ConsumerAck(const Envelope& envelope, Type type);
@@ -65,8 +56,7 @@ class ConsumerAck {
     Type type() const { return d_type; }
 
     /// RETURN `true` if `type` sends `basic.reject` rather than
-    /// `basic.nack`. Note this is `false` for the deprecated `REJECT`, which
-    /// sends `basic.nack`.
+    /// `basic.nack`.
     static bool usesBasicReject(Type type);
 
     /// RETURN `true` if the AMQP method that `type` sends carries a

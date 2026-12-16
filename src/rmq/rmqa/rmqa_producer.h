@@ -93,6 +93,13 @@ class Producer {
     /// Registers the tranformation function to be applied to all outgoing
     /// messages before being sent to the broker.
     ///
+    /// \note The ConfirmationCallback receives the transformed message, not
+    /// the message passed to `send`. See rmqp::Producer::ConfirmationCallback.
+    ///
+    /// The behavior is undefined if `transformer` is null. A transformer
+    /// whose name does not pass rmqp::TransformHeader::validateNames, e.g. is
+    /// already registered, is not added and an error is logged.
+    ///
     /// \param transformer  The transformation function to be applied to all
     /// messages processed by this producer
     void addTransformer(

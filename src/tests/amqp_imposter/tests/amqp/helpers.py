@@ -31,8 +31,13 @@ from amqp_imposter.model.method_weights import (
     BASE_WEIGHT,
     WeightedSelector,
 )
+from amqp_imposter.model.negotiation_options import (
+    DEFAULT_NEGOTIATION_OPTIONS,
+    server_properties_of,
+)
 
 FRAME_MAX = 131072
+MAX_BUFFER = se.DEFAULT_MAX_BUFFER
 GLOBAL_CHANNEL = 0
 CHANNEL = 1
 OTHER_CHANNEL = 2
@@ -49,11 +54,9 @@ CONNECTION_CLOSE = m.ConnectionClose(
 CONNECTION_START = m.ConnectionStart(
     version_major=d.Octet(0),
     version_minor=d.Octet(9),
+    server_properties=server_properties_of(DEFAULT_NEGOTIATION_OPTIONS.capabilities),
     mechanisms=("PLAIN",),
     locales=("en_US",),
-    publisher_confirms=True,
-    basic_nack=True,
-    consumer_cancel_notify=True,
 )
 CONNECTION_START_OK = m.ConnectionStartOk(
     mechanism=d.ShortStr("PLAIN"), locale=d.ShortStr("en_US")
@@ -96,9 +99,12 @@ def filter_action_methods(
     for act in acts:
         match act:
             case se.SocketWrite():
-                items, _ = fr.decode(act.payload, FRAME_MAX)
                 sent.extend(
-                    item for item in items if isinstance(item, fr.MethodOnChannel)
+                    item
+                    for item, _ in fr.decode_many(
+                        act.payload, lambda: FRAME_MAX, MAX_BUFFER
+                    )
+                    if isinstance(item, fr.MethodOnChannel)
                 )
             case _:
                 continue

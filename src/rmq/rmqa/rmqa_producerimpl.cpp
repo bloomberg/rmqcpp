@@ -22,12 +22,14 @@
 #include <rmqt_fieldvalue.h>
 #include <rmqt_future.h>
 #include <rmqt_message.h>
+#include <rmqt_messageinternal.h>
 #include <rmqt_topologyupdate.h>
 
 #include <bdlmt_threadpool.h>
 #include <bslma_managedptr.h>
 #include <bslmt_lockguard.h>
 #include <bslmt_mutex.h>
+#include <bsls_assert.h>
 #include <bsls_systemtime.h>
 #include <bsls_timeinterval.h>
 
@@ -55,18 +57,17 @@ void actionConfirmOnThreadPool(
         bslmt::LockGuard<bslmt::Mutex> guard(&(sharedState->mutex));
 
         if (!(sharedState->isValid)) {
-            BALL_LOG_ERROR << "Received publisher confirmation for message "
-                           << message.guid() << " after closing the producer";
+            BALL_LOG_ERROR << "Received publisher confirmation for " << message
+                           << " after closing the producer";
             return;
         }
 
         ProducerImpl::CallbackMap::iterator it =
-            sharedState->callbackMap.find(message.guid());
+            sharedState->callbackMap.find(rmqt::MessageInternal::guid(message));
 
         if (it == sharedState->callbackMap.end()) {
             BALL_LOG_ERROR
-                << "Failed to find Producer callback to invoke for message: "
-                << message.guid()
+                << "Failed to find Producer callback to invoke for " << message
                 << ". Received duplicate confirm? The outstanding "
                    "message limit will likely be affected for the lifetime of "
                    "this "
@@ -112,7 +113,7 @@ void handleConfirmOnEventLoop(
     if (rc != 0) {
         BALL_LOG_ERROR
             << "Couldn't enqueue thread pool job for message confirm: "
-            << message.guid() << " (return code " << rc
+            << message << " (return code " << rc
             << "). Application will NEVER be informed of confirm";
     }
 }
@@ -184,19 +185,19 @@ ProducerImpl::~ProducerImpl()
 }
 
 bool ProducerImpl::registerUniqueCallback(
-    const bdlb::Guid& guid,
+    const rmqt::Message& message,
     const rmqp::Producer::ConfirmationCallback& confirmCallback)
 {
     bslmt::LockGuard<bslmt::Mutex> guard(&(d_sharedState->mutex));
 
     bsl::pair<ProducerImpl::CallbackMap::iterator, bool> result =
-        d_sharedState->callbackMap.insert(
-            bsl::make_pair(guid, confirmCallback));
+        d_sharedState->callbackMap.insert(bsl::make_pair(
+            rmqt::MessageInternal::guid(message), confirmCallback));
 
     if (!result.second) {
         BALL_LOG_ERROR << "Cannot send message. Encountered duplicate "
-                          "outstanding message GUID: "
-                       << guid;
+                          "outstanding message: "
+                       << message;
 
         return false;
     }
@@ -222,6 +223,22 @@ rmqt::Message ProducerImpl::prepareMessageForSending(
 void ProducerImpl::addTransformer(
     const bsl::shared_ptr<rmqp::MessageTransformer>& transformer)
 {
+    BSLS_ASSERT(transformer);
+
+    bsl::vector<bsl::string> names;
+    for (bsl::vector<bsl::shared_ptr<rmqp::MessageTransformer> >::const_iterator
+             it = d_transformers.begin();
+         it != d_transformers.end();
+         ++it) {
+        names.push_back((*it)->name());
+    }
+    names.push_back(transformer->name());
+
+    const rmqt::Result<> valid = rmqp::TransformHeader::validateNames(names);
+    if (!valid) {
+        BALL_LOG_ERROR << "Not adding transformer: " << valid.error();
+        return;
+    }
     d_transformers.push_back(transformer);
 }
 
@@ -264,34 +281,56 @@ bool ProducerImpl::applyTransformations(rmqt::Message& dstMessage,
         props.headers = bsl::make_shared<rmqt::FieldTable>();
     }
 
+    // Transformations which ran, in application order
+    bsl::string appliedTransformers;
+
     // Apply all transformations
     for (bsl::vector<bsl::shared_ptr<rmqp::MessageTransformer> >::iterator it =
              d_transformers.begin();
          it != d_transformers.end();
          ++it) {
-        rmqt::Result<bool> r = (*it)->transform(rawData, props);
+        const rmqt::Result<bool> r = (*it)->transform(rawData, props);
         if (!r) {
             BALL_LOG_ERROR << "Transformation " << (*it)->name()
                            << " failed: " << r.error();
             return false;
         }
         else if (*r.value()) {
+            // addTransformer validated the name
+            const bsl::string markerHeader =
+                rmqp::TransformHeader::markerHeader((*it)->name());
             if (!props.headers
-                     ->emplace("sdk.transform." + (*it)->name(),
+                     ->emplace(markerHeader,
                                rmqt::FieldValue(bsl::string("ok")))
                      .second) {
-                BALL_LOG_ERROR << "Transformation header 'sdk.transform."
-                               << (*it)->name() << "' already exists";
+                BALL_LOG_ERROR << "Transformation header '" << markerHeader
+                               << "' already exists";
                 return false;
             }
+            if (!appliedTransformers.empty()) {
+                appliedTransformers += rmqp::TransformHeader::k_SEPARATOR;
+            }
+            appliedTransformers += (*it)->name();
         }
         else {
             BALL_LOG_DEBUG << "Transformation " << (*it)->name() << " ignored";
         }
     }
 
-    // Pack into destination message
-    dstMessage = rmqt::Message(rawData, props);
+    if (!appliedTransformers.empty()) {
+        if (!props.headers
+                 ->emplace(rmqp::TransformHeader::k_ORDER,
+                           rmqt::FieldValue(appliedTransformers))
+                 .second) {
+            BALL_LOG_ERROR << "Transformation header '"
+                           << rmqp::TransformHeader::k_ORDER
+                           << "' already exists";
+            return false;
+        }
+    }
+
+    dstMessage = rmqt::MessageInternal::rebuild(
+        rawData, props, rmqt::MessageInternal::guid(srcMessage));
     return true;
 }
 
@@ -363,8 +402,7 @@ rmqp::Producer::SendStatus ProducerImpl::doSend(
     rmqt::Message transformedMsg;
     if (d_transformers.size() > 0) {
         if (!applyTransformations(transformedMsg, message)) {
-            BALL_LOG_ERROR << "Failed to apply transformations to message "
-                           << message.guid();
+            BALL_LOG_ERROR << "Failed to apply transformations to " << message;
             d_sharedState->outstandingMessagesCap.post();
             return rmqp::Producer::TRANSFORM_ERROR;
         }
@@ -372,7 +410,7 @@ rmqp::Producer::SendStatus ProducerImpl::doSend(
     const rmqt::Message& realMsg =
         d_transformers.size() > 0 ? transformedMsg : message;
 
-    if (!registerUniqueCallback(realMsg.guid(), confirmCallback)) {
+    if (!registerUniqueCallback(realMsg, confirmCallback)) {
         d_sharedState->outstandingMessagesCap.post();
         return rmqp::Producer::DUPLICATE;
     }

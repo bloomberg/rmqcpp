@@ -16,11 +16,13 @@
 #include <rmqamqp_messagestore.h>
 
 #include <rmqt_message.h>
+#include <rmqt_messageinternal.h>
 
 #include <bdlt_currenttime.h>
 #include <bdlt_epochutil.h>
 #include <bsl_iostream.h>
 
+#include <bsl_memory.h>
 #include <bsl_utility.h>
 #include <bsl_vector.h>
 #include <gmock/gmock.h>
@@ -62,7 +64,8 @@ TEST(MessageStore, InsertLookupByTagSameId)
 
     rmqt::Message msg;
     EXPECT_EQ(msgStore.lookup(tag1, &msg), true);
-    EXPECT_EQ(msg.guid(), msg1.guid());
+    EXPECT_EQ(rmqt::MessageInternal::guid(msg),
+              rmqt::MessageInternal::guid(msg1));
 }
 
 TEST(MessageStore, InsertLookupByIdSame)
@@ -75,8 +78,11 @@ TEST(MessageStore, InsertLookupByIdSame)
 
     rmqt::Message msg;
     uint64_t deliveryTag;
-    EXPECT_EQ(msgStore.lookup(msg1.guid(), &msg, &deliveryTag), true);
-    EXPECT_EQ(msg.guid(), msg1.guid());
+    EXPECT_EQ(
+        msgStore.lookup(rmqt::MessageInternal::guid(msg1), &msg, &deliveryTag),
+        true);
+    EXPECT_EQ(rmqt::MessageInternal::guid(msg),
+              rmqt::MessageInternal::guid(msg1));
     EXPECT_EQ(tag1, deliveryTag);
 }
 
@@ -91,7 +97,9 @@ TEST(MessageStore, CannotLookupOrRemoveUnknownTag)
     uint64_t deliveryTag;
     bdlt::Datetime insertTime;
     EXPECT_EQ(msgStore.lookup(tag1, &msg), false);
-    EXPECT_EQ(msgStore.lookup(msg1.guid(), &msg, &deliveryTag), false);
+    EXPECT_EQ(
+        msgStore.lookup(rmqt::MessageInternal::guid(msg1), &msg, &deliveryTag),
+        false);
 
     EXPECT_EQ(msgStore.remove(tag1, &msg, &insertTime), false);
 }
@@ -140,6 +148,38 @@ TEST(MessageStore, RemoveUntil)
     EXPECT_EQ(msgStore.latestTagTilNow(), tag3);
     EXPECT_EQ(msgStore.latestTagInStore(), tag3);
     EXPECT_EQ(msgStore.oldestTagInStore(), tag3);
+}
+
+TEST(MessageStore, RemoveAll)
+{
+    rmqamqp::MessageStore<rmqt::Message> msgStore;
+
+    EXPECT_EQ(msgStore.removeAll().size(), 0);
+
+    uint64_t tag1(2), tag2(3), tag3(4);
+    rmqt::Message msg1(bsl::make_shared<bsl::vector<uint8_t> >());
+    rmqt::Message msg2(bsl::make_shared<bsl::vector<uint8_t> >());
+    rmqt::Message msg3(bsl::make_shared<bsl::vector<uint8_t> >());
+    EXPECT_EQ(msgStore.insert(tag1, msg1), true);
+    EXPECT_EQ(msgStore.insert(tag2, msg2), true);
+    EXPECT_EQ(msgStore.insert(tag3, msg3), true);
+
+    const rmqamqp::MessageStore<rmqt::Message>::MessageList removedMessages =
+        msgStore.removeAll();
+
+    EXPECT_EQ(removedMessages.size(), 3);
+    EXPECT_EQ(removedMessages[0].first, tag1);
+    EXPECT_EQ(removedMessages[1].first, tag2);
+    EXPECT_EQ(removedMessages[2].first, tag3);
+    EXPECT_EQ(removedMessages[0].second.first, msg1);
+    EXPECT_EQ(removedMessages[2].second.first, msg3);
+
+    EXPECT_EQ(msgStore.count(), 0);
+    EXPECT_EQ(msgStore.latestTagInStore(), 0);
+    EXPECT_EQ(msgStore.oldestTagInStore(), 0);
+    EXPECT_EQ(msgStore.latestTagTilNow(), tag3);
+
+    EXPECT_EQ(msgStore.insert(tag1, msg1), true);
 }
 
 static bsls::TimeInterval s_time(0);

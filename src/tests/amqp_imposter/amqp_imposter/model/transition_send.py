@@ -46,16 +46,10 @@ def apply_connection(
     connection_state = state.connection_state
 
     match connection_state, method:
-        case ms.TunedConnectionState(), m.ConnectionOpenOk():
-            state = ms.to_open_connection_state(state, connection_state)
-            return state
-        case (
-            (ms.TunedConnectionState() | ms.OpenConnectionState()),
-            m.ConnectionClose(),
-        ):
-            return ms.to_closing_connection_state(
-                state, connection_state, ms.OwedCloseOk()
-            )
+        case ms.OpenConnectionState(), m.ConnectionClose():
+            return ms.to_closing_connection_state(state, connection_state)
+        case ms.OpenConnectionState(), m.ConnectionCloseOk():
+            return ms.to_closed_connection_state(state, connection_state)
         case ms.ClosingConnectionState(), _:
             return apply_closing(state, connection_state, method)
         case ms.OpenConnectionState(), _:
@@ -72,10 +66,6 @@ def apply_closing(
     match method, connection_state.close_handshake:
         case m.ConnectionCloseOk(), ms.OwingCloseOk():
             return ms.to_closed_connection_state(state, connection_state)
-        case m.ConnectionCloseOk(), ms.OwedAndOwingCloseOk():
-            return ms.to_connection_close_handshake_state(
-                state, connection_state, ms.OwedCloseOk()
-            )
         case _:
             return state
 
@@ -109,10 +99,6 @@ def apply_closing_channel(
     match method, channel_state.close_handshake:
         case m.ChannelCloseOk(), ms.OwingCloseOk():
             return ms.to_closed_channel_state(state, connection_state, channel_state)
-        case m.ChannelCloseOk(), ms.OwedAndOwingCloseOk():
-            return ms.to_channel_close_handshake_state(
-                state, connection_state, channel_state, ms.OwedCloseOk()
-            )
         case _:
             return state
 
@@ -126,9 +112,9 @@ def apply_open_channel(
 ) -> ms.ModelState:
     match method:
         case m.ChannelClose():
-            return ms.to_closing_channel_state(
-                state, connection_state, channel_state, ms.OwedCloseOk()
-            )
+            return ms.to_closing_channel_state(state, connection_state, channel_state)
+        case m.ChannelCloseOk():
+            return ms.to_closed_channel_state(state, connection_state, channel_state)
         case m.BasicQosOk():
             return apply_basic_qos_ok(
                 state, connection_state, channel_state, causing_method

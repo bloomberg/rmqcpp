@@ -51,6 +51,7 @@
 namespace BloombergLP {
 namespace rmqamqpt {
 class ConnectionMethod;
+class ConnectionStart;
 class ConnectionTune;
 class Method;
 } // namespace rmqamqpt
@@ -210,6 +211,7 @@ class Connection : public bsl::enable_shared_from_this<Connection>,
     ConnectedCallback d_firstConnectCb;
     CloseFinishCallback d_closeCb;
     bool d_closeRequested;
+    bool d_channelsResetNeeded;
 
     bsls::TimeInterval d_connectStartTime;
     bool d_hasBeenConnected; // For metrics purposes -- indicates whether this
@@ -223,7 +225,11 @@ class Connection : public bsl::enable_shared_from_this<Connection>,
     void initiateConnect();
 
     // ConnectionMethods
-    void sendConnectionStartOk();
+    /// Select a SASL mechanism and reply with Connection.Start-ok. The
+    /// mechanism comes from the configured rmqt::Credentials and must be one
+    /// the broker advertised in `start.mechanisms()`. If it is not, no
+    /// Start-ok is sent and the connection is dropped.
+    void sendConnectionStartOk(const rmqamqpt::ConnectionStart& start);
     /// Negotiate the tune parameters and reply with Connection.Tune-ok.
     /// \return false if the negotiated frame-max is unusable, in which case
     ///         no Tune-ok was sent and a Connection.Close has been issued
@@ -311,6 +317,11 @@ class Connection : public bsl::enable_shared_from_this<Connection>,
                                  rmqio::Timer::InterruptReason reason);
 
     static void channelHung(const bsl::weak_ptr<Connection>& self);
+
+    static void
+    removeChannelIfAssociated(const bsl::weak_ptr<Connection>& weakSelf,
+                              uint16_t channelId,
+                              const Channel& channel);
 
     static void handleAsyncChannelSendWeakPtr(
         const bsl::weak_ptr<Connection>& weakSelf,

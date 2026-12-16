@@ -15,6 +15,8 @@
 
 #include <rmqamqp_sendchannel.h>
 
+#include <rmqt_messageinternal.h>
+
 #include <rmqamqpt_basicpublish.h>
 #include <rmqamqpt_constants.h>
 #include <rmqt_exchange.h>
@@ -78,14 +80,16 @@ SendChannel::SendChannel(
     const bsl::shared_ptr<rmqp::MetricPublisher>& metricPublisher,
     const bsl::string& vhost,
     const bsl::shared_ptr<rmqio::Timer>& hungProgressTimer,
-    const HungChannelCallback& connErrorCb)
+    const HungChannelCallback& connErrorCb,
+    const PermanentlyClosedCallback& onPermanentlyClosed)
 : Channel(topology,
           messageSender,
           retryHandler,
           metricPublisher,
           vhost,
           hungProgressTimer,
-          connErrorCb)
+          connErrorCb,
+          onPermanentlyClosed)
 , d_messageStore()
 , d_confirmCallback()
 , d_pendingMessages()
@@ -122,22 +126,52 @@ void SendChannel::processFailures()
 {
     MessageStore<MessageWithRoute> store;
     d_messageStore.swap(store);
-    const size_t count = store.count();
-    while (store.count() > 0) {
-        MessageWithRoute msg;
-        bdlt::Datetime unused;
-        store.remove(store.oldestTagInStore(), &msg, &unused);
-        d_pendingMessages.push(msg);
-    }
 
+    // Before the store is emptied, so the returns can still be looked up
     printPartialReturns(d_returnedTagResponse, store);
     d_returnedTagResponse.clear();
 
-    if (count) {
+    const MessageStore<MessageWithRoute>::MessageList unsent =
+        store.removeAll();
+
+    for (MessageStore<MessageWithRoute>::MessageList::const_iterator it =
+             unsent.cbegin();
+         it != unsent.cend();
+         ++it) {
+        d_pendingMessages.push(it->second.first);
+    }
+
+    if (!unsent.empty()) {
         BALL_LOG_INFO
-            << "Queuing " << count
+            << "Queuing " << unsent.size()
             << " outstanding messages to be resent after reconnection";
     }
+}
+
+void SendChannel::failOutstandingPublishes()
+{
+    // Not a swap, which would count as another channel lifetime
+    const bsl::string debugName = channelDebugName();
+    const MessageStore<MessageWithRoute>::MessageList unsent =
+        d_messageStore.removeAll();
+
+    const bsl::string error =
+        "The broker returned a message which could not be matched to one of "
+        "this channel's publishes. " +
+        bsl::to_string(unsent.size()) +
+        " outstanding publish(es) have been failed rather than resent, "
+        "because resending would repeat the same failure.";
+
+    BALL_LOG_ERROR << debugName << ": " << error;
+
+    callbackMessages(unsent,
+                     rmqt::ConfirmResponse(rmqamqpt::Constants::NOT_ALLOWED,
+                                           "Unknown returned message"));
+
+    d_returnedTagResponse.clear();
+
+    // Reported after settling, so a throwing callback cannot stop delivery
+    reportError(debugName + " " + error, rmqamqpt::Constants::NOT_ALLOWED);
 }
 
 void SendChannel::onOpen()
@@ -172,9 +206,10 @@ void SendChannel::readyToPublishMsg(const rmqt::Message& message,
                                     const bsl::string& routingKey,
                                     const rmqt::Mandatory::Value mandatory)
 {
-    if (d_messageStore.insert(
-            d_deliveryCounter,
-            MessageWithRoute(message, routingKey, mandatory))) {
+    // Store and wire share one object, so they cannot disagree on the guid
+    const MessageWithRoute toPublish(message, routingKey, mandatory);
+
+    if (d_messageStore.insert(d_deliveryCounter, toPublish)) {
         ++d_deliveryCounter; // only increment delivery counter if we
                              // successfully add to msg store
     }
@@ -190,7 +225,7 @@ void SendChannel::readyToPublishMsg(const rmqt::Message& message,
         &noopWriteHandler);
 
     d_metricPublisher->publishCounter("published_messages", 1, d_vhostTags);
-    writeMessage(Message(message), &noopWriteHandler);
+    writeMessage(Message(toPublish.message()), &noopWriteHandler);
 }
 
 void SendChannel::publishPendingMessages()
@@ -232,9 +267,17 @@ void SendChannel::processMessage(const rmqt::Message& message)
         close(rmqamqpt::Constants::UNEXPECTED_FRAME, "Expected BasicReturn");
     }
     else {
+        // The returned content is rebuilt with a guid of its own, so the
+        // publish is found through the header rather than through it
+        const bsl::optional<bdlb::Guid> published =
+            rmqt::MessageInternal::guidFromHeader(message.properties());
+
         MessageWithRoute storedMsg;
         uint64_t deliveryTag;
-        if (!d_messageStore.lookup(message.guid(), &storedMsg, &deliveryTag)) {
+        if (!published ||
+            !d_messageStore.lookup(*published, &storedMsg, &deliveryTag)) {
+            d_basicReturn.reset();
+            failOutstandingPublishes();
             close(rmqamqpt::Constants::NOT_ALLOWED, "Unknown returned message");
         }
         else {

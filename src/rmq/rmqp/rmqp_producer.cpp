@@ -18,6 +18,23 @@
 namespace BloombergLP {
 namespace rmqp {
 
+const char* Producer::toString(SendStatus status)
+{
+    switch (status) {
+        case SENDING:
+            return "SENDING";
+        case DUPLICATE:
+            return "DUPLICATE";
+        case TIMEOUT:
+            return "TIMEOUT";
+        case INFLIGHT_LIMIT:
+            return "INFLIGHT_LIMIT";
+        case TRANSFORM_ERROR:
+            return "TRANSFORM_ERROR";
+    }
+    return "UNKNOWN";
+}
+
 Producer::Producer() {}
 Producer::~Producer() {}
 

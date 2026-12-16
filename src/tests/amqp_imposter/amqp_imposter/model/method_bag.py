@@ -17,16 +17,11 @@ from . import error_replies as er
 from . import method_fields as mf
 from . import methods as m
 from . import model_state as ms
+from .negotiation_options import Capabilities
 
 
 def sendables(state: ms.ModelState) -> tuple[m.Method, ...]:
     match connection_state := state.connection_state:
-        case ms.ClosingConnectionState(
-            close_handshake=ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()
-        ):
-            return (m.ConnectionCloseOk(),)
-        case ms.ClosedConnectionState() | ms.ClosingConnectionState():  # owed close-ok
-            return ()
         case ms.OpenConnectionState():
             return sendable_ordered_methods(state) + sendable_standby_methods(
                 state, connection_state
@@ -64,11 +59,12 @@ def expected_consumer_methods(
 ) -> tuple[m.Method, ...]:
     match state.connection_state:
         case ms.OpenConnectionState(
+            capabilities=capabilities,
             channel_state=ms.OpenChannelState(
                 consumer_state=ms.ActiveConsumerState(consumer_tag=consumer_tag)
-            ) as channel_state
+            ) as channel_state,
         ) if consumer_tag == consume.consumer_tag:
-            return sendable_consumer_methods(state, channel_state)
+            return sendable_consumer_methods(state, capabilities, channel_state)
         case _:
             return ()
 
@@ -108,18 +104,17 @@ def sendable_standby_methods(
 ) -> tuple[m.Method, ...]:
     match channel_state := connection_state.channel_state:
         case ms.OpenChannelState():
-            return sendable_unprompted_closes() + sendable_standby_messages(
-                state, channel_state
+            return sendable_unprompted_closes(state) + sendable_standby_messages(
+                state, connection_state.capabilities, channel_state
             )
-        case ms.ClosingChannelState(
-            close_handshake=ms.OwingCloseOk() | ms.OwedAndOwingCloseOk()
-        ):
-            return (m.ChannelCloseOk(), *sendable_unprompted_closes())
         case ms.ClosingChannelState() | ms.ClosedChannelState():
-            return sendable_unprompted_closes()
+            return sendable_unprompted_closes(state)
 
 
-def sendable_unprompted_closes() -> tuple[m.Method, ...]:
+def sendable_unprompted_closes(state: ms.ModelState) -> tuple[m.Method, ...]:
+    if ms.has_pending_reply_to(state, m.ConnectionClose):
+        return ()
+
     return tuple(
         m.ConnectionClose(
             reply_code=reply_code,
@@ -132,43 +127,49 @@ def sendable_unprompted_closes() -> tuple[m.Method, ...]:
 
 
 def sendable_standby_messages(
-    state: ms.ModelState, channel_state: ms.OpenChannelState
+    state: ms.ModelState,
+    capabilities: Capabilities,
+    channel_state: ms.OpenChannelState,
 ) -> tuple[m.Method, ...]:
     standby_publishes = channel_state.unconfirmed_states + ms.observable_publishes(
         state
     )
     return (
-        sendable_standby_consumer_methods(state, channel_state)
+        sendable_standby_consumer_methods(state, capabilities, channel_state)
         + sendable_returns_for(standby_publishes)
-        + sendable_confirms_for(standby_publishes)
+        + sendable_confirms_for(capabilities, standby_publishes)
     )
 
 
 def sendable_standby_consumer_methods(
-    state: ms.ModelState, channel_state: ms.OpenChannelState
+    state: ms.ModelState,
+    capabilities: Capabilities,
+    channel_state: ms.OpenChannelState,
 ) -> tuple[m.Method, ...]:
-    if ms.has_pending_consume(state):
+    if ms.has_pending_reply_to(state, m.BasicConsume):
         return ()
 
-    return sendable_consumer_methods(state, channel_state)
+    return sendable_consumer_methods(state, capabilities, channel_state)
 
 
 def sendable_consumer_methods(
-    state: ms.ModelState, channel_state: ms.OpenChannelState
+    state: ms.ModelState,
+    capabilities: Capabilities,
+    channel_state: ms.OpenChannelState,
 ) -> tuple[m.Method, ...]:
     match consumer_state := channel_state.consumer_state:
         case ms.ActiveConsumerState():
             return sendable_consumer_cancels(
-                state, consumer_state
+                capabilities, consumer_state
             ) + sendable_consumer_deliveries(state, channel_state, consumer_state)
         case ms.CancelledConsumerState() | ms.NoConsumerState():
             return ()
 
 
 def sendable_consumer_cancels(
-    state: ms.ModelState, consumer_state: ms.ActiveConsumerState
+    capabilities: Capabilities, consumer_state: ms.ActiveConsumerState
 ) -> tuple[m.Method, ...]:
-    if not state.negotiation_options.consumer_cancel_notify:
+    if not capabilities.consumer_cancel_notify:
         return ()
 
     return (m.BasicCancel(consumer_tag=consumer_state.consumer_tag, no_wait=True),)
@@ -222,9 +223,12 @@ def sendable_returns_for(
 
 
 def sendable_confirms_for(
+    capabilities: Capabilities,
     publishes: tuple[ms.PublishState, ...],
 ) -> tuple[m.Method, ...]:
-    return sendable_ack_confirms_for(publishes) + sendable_nack_confirms_for(publishes)
+    return sendable_ack_confirms_for(publishes) + sendable_nack_confirms_for(
+        capabilities, publishes
+    )
 
 
 def sendable_ack_confirms_for(
@@ -242,8 +246,12 @@ def sendable_ack_confirms_for(
 
 
 def sendable_nack_confirms_for(
+    capabilities: Capabilities,
     publishes: tuple[ms.PublishState, ...],
 ) -> tuple[m.Method, ...]:
+    if not capabilities.basic_nack:
+        return ()
+
     returned = ms.returned_confirm_seqs(publishes)
     min_returned = min(returned, default=None)
 

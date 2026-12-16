@@ -52,6 +52,7 @@
 #include <bsl_functional.h>
 #include <bsl_limits.h>
 #include <bsl_memory.h>
+#include <bsl_sstream.h>
 #include <bsl_string.h>
 #include <bsl_utility.h>
 #include <bsl_vector.h>
@@ -62,6 +63,20 @@ namespace rmqamqp {
 namespace {
 
 void noopWriteHandler() {}
+
+bool isClosingState(Connection::State state)
+{
+    switch (state) {
+        case Connection::CONNECTION_CLOSE_SENT_EXIT:
+        case Connection::CONNECTION_CLOSE_SENT_RECONNECT:
+        case Connection::CONNECTION_CLOSE_RECEIVED:
+        case Connection::CONNECTION_CLOSEOK_SENT:
+        case Connection::CONNECTION_CLOSED:
+            return true;
+        default:
+            return false;
+    }
+}
 
 template <typename A, typename B>
 rmqt::Result<A> passOnSuccessImpl(const bsl::shared_ptr<A>& item,
@@ -87,6 +102,29 @@ const bsl::uint16_t k_MAX_HEARTBEAT_TIMEOUT_SEC = 60;
 const bsl::uint16_t k_DEFAULT_HUNG_TIMER_SEC    = 60;
 
 BALL_LOG_SET_NAMESPACE_CATEGORY("RMQAMQP.CONNECTION")
+
+/// Returns true if `mechanism` is one of the whitespace separated SASL
+/// mechanism names the broker advertised in Connection.Start. Matching is
+/// exact and case sensitive. An empty `mechanism` never matches, so
+/// Credentials which do not name a mechanism fail closed.
+bool brokerOffersMechanism(const bsl::string& advertised,
+                           const bsl::string& mechanism)
+{
+    if (mechanism.empty()) {
+        return false;
+    }
+
+    bsl::istringstream iss(advertised);
+    bsl::string offered;
+
+    while (iss >> offered) {
+        if (offered == mechanism) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 void setChainProperties(rmqt::FieldTable& props,
                         const rmqt::FieldTable& base,
@@ -245,6 +283,7 @@ Connection::Connection(
 , d_firstConnectCb()
 , d_closeCb()
 , d_closeRequested(false)
+, d_channelsResetNeeded(true)
 , d_connectStartTime()
 , d_hasBeenConnected(false)
 , d_vhostTags()
@@ -406,17 +445,45 @@ void Connection::socketError(const bsl::weak_ptr<Connection>& weakConn,
 
 void Connection::updateState(State state)
 {
+    const bool wasConnected = d_state == CONNECTED && state != CONNECTED;
+
     d_state = state;
     BALL_LOG_TRACE << "State now set to: " << d_state;
+
+    if (wasConnected) {
+        d_channels.resetAll();
+        d_channelsResetNeeded = false;
+    }
 }
 
 void Connection::onCloseOkWritten() { closeSocket(WILL_RETRY); }
 
-void Connection::sendConnectionStartOk()
+void Connection::sendConnectionStartOk(const rmqamqpt::ConnectionStart& start)
 {
+    const bsl::string mechanism = d_credentials->authenticationMechanism();
+
+    if (!brokerOffersMechanism(start.mechanisms(), mechanism)) {
+        const bsl::string error =
+            "Broker does not offer authentication mechanism '" + mechanism +
+            "', advertised: '" + start.mechanisms() + "'";
+
+        BALL_LOG_ERROR << error << ": " << connectionDebugName();
+
+        connectionException(rmqamqpt::Constants::NOT_IMPLEMENTED,
+                            error,
+                            rmqamqpt::ConnectionMethod::CLASS_ID,
+                            rmqamqpt::ConnectionStart::METHOD_ID);
+
+        d_retryHandler->errorCallback()("Connection=" + d_connectionName + " " +
+                                            error,
+                                        rmqamqpt::Constants::NOT_IMPLEMENTED);
+
+        return;
+    }
+
     rmqamqpt::ConnectionStartOk startOkMethod(
         d_clientProperties,
-        rmqamqpt::Constants::AUTHENTICATION_MECHANISM,
+        mechanism,
         d_credentials->formatCredentials(),
         rmqamqpt::Constants::LOCALE);
 
@@ -611,7 +678,12 @@ void Connection::socketShutdown(DisconnectType dcType,
                       << ". Error code " << code;
     }
 
-    d_channels.resetAll();
+    updateState(DISCONNECTED);
+
+    if (d_channelsResetNeeded) {
+        d_channels.resetAll();
+    }
+    d_channelsResetNeeded = true;
 
     // Clear buffered frames in the framer
     d_framer = Framer();
@@ -625,7 +697,6 @@ void Connection::socketShutdown(DisconnectType dcType,
 
     d_metricPublisher->publishCounter("disconnect_events", 1, d_vhostTags);
 
-    updateState(DISCONNECTED);
     if (willRetry) {
         // The connection is down and will be retried: either an establishment
         // attempt failed or an established connection was lost. Schedule the
@@ -680,7 +751,7 @@ class Connection::ConnectionMethodProcessor {
     {
         if (expectedState(start, Connection::PROTOCOL_HEADER_SENT)) {
             conn.updateState(CONNECTION_START_RECEIVED);
-            conn.sendConnectionStartOk();
+            conn.sendConnectionStartOk(start);
         }
     }
 
@@ -848,6 +919,31 @@ void Connection::processNextFrame(const rmqamqpt::Frame& frame)
 {
     d_heartbeatManager->notifyMessageReceived();
 
+    if (frame.channel() == 0) {
+        // Channel 0 only carries connection methods and heartbeats. Reject
+        // anything else before the framer, which would buffer a content
+        // frame against channel 0 the same as any other id.
+        if (frame.type() != rmqamqpt::Constants::METHOD &&
+            frame.type() != rmqamqpt::Constants::HEARTBEAT) {
+            if (!isClosingState(d_state)) {
+                connectionException(
+                    rmqamqpt::Constants::UNEXPECTED_FRAME,
+                    "Received unexpected frame channel=" +
+                        bsl::to_string(frame.channel()) + " frameType=" +
+                        bsl::to_string(static_cast<int>(frame.type())));
+            }
+            return;
+        }
+    }
+    else if (!d_channels.hasChannel(frame.channel())) {
+        if (!isClosingState(d_state)) {
+            connectionException(rmqamqpt::Constants::CHANNEL_ERROR,
+                                "Received frame on unknown channel: " +
+                                    bsl::to_string(frame.channel()));
+        }
+        return;
+    }
+
     uint16_t channel = 0;
     Message received;
     const Framer::ReturnCode rc =
@@ -882,6 +978,10 @@ void Connection::processNextFrame(const rmqamqpt::Frame& frame)
             connectionException(rmqamqpt::Constants::NOT_IMPLEMENTED,
                                 "Not implemented non-method frame");
         }
+    }
+    else if (isClosingState(d_state)) {
+        BALL_LOG_DEBUG << "Discarding message on channel " << channel
+                       << " received while closing: " << received;
     }
     else {
         // Handle channel messages
@@ -977,6 +1077,20 @@ void Connection::handleAsyncChannelSendWeakPtr(
     self->handleAsyncChannelSend(channel, message, callback);
 }
 
+void Connection::removeChannelIfAssociated(
+    const bsl::weak_ptr<Connection>& weakSelf,
+    uint16_t channelId,
+    const Channel& channel)
+{
+    bsl::shared_ptr<Connection> self = weakSelf.lock();
+
+    if (!self) {
+        return;
+    }
+
+    self->d_channels.removeChannelIfAssociated(channelId, channel);
+}
+
 void Connection::handleAsyncChannelSend(
     uint16_t channel,
     const bsl::shared_ptr<rmqamqp::Message>& message,
@@ -1058,7 +1172,11 @@ bsl::shared_ptr<ReceiveChannel> Connection::createReceiveChannel(
             ackQueue,
             d_timerFactory->createWithTimeout(
                 bsls::TimeInterval(Channel::k_HUNG_CHANNEL_TIMER_SEC)),
-            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()));
+            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()),
+            bdlf::BindUtil::bind(&Connection::removeChannelIfAssociated,
+                                 weak_from_this(),
+                                 channelId,
+                                 _1));
 
     d_channels.associateChannel(channelId, receiveChannel);
 
@@ -1092,7 +1210,11 @@ bsl::shared_ptr<SendChannel> Connection::createSendChannel(
             d_endpoint->vhost(),
             d_timerFactory->createWithTimeout(
                 bsls::TimeInterval(Channel::k_HUNG_CHANNEL_TIMER_SEC)),
-            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()));
+            bdlf::BindUtil::bind(&Connection::channelHung, weak_from_this()),
+            bdlf::BindUtil::bind(&Connection::removeChannelIfAssociated,
+                                 weak_from_this(),
+                                 channelId,
+                                 _1));
 
     d_channels.associateChannel(channelId, sendChannel);
 

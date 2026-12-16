@@ -291,8 +291,12 @@ def transcript_event_to_proto(event: TranscriptEvent) -> pb.TranscriptEvent.Valu
             return pb.TRANSCRIPT_EVENT_PROTOCOL_HEADER
         case TranscriptEvent.FRAME_MALFORMED:
             return pb.TRANSCRIPT_EVENT_FRAME_MALFORMED
-        case TranscriptEvent.FRAME_HEARTBEAT:
-            return pb.TRANSCRIPT_EVENT_FRAME_HEARTBEAT
+        case TranscriptEvent.HEARTBEAT_INGRESS:
+            return pb.TRANSCRIPT_EVENT_HEARTBEAT_INGRESS
+        case TranscriptEvent.HEARTBEAT_EGRESS:
+            return pb.TRANSCRIPT_EVENT_HEARTBEAT_EGRESS
+        case TranscriptEvent.HEARTBEAT_TIMEOUT:
+            return pb.TRANSCRIPT_EVENT_HEARTBEAT_TIMEOUT
         case TranscriptEvent.METHOD_INGRESS:
             return pb.TRANSCRIPT_EVENT_METHOD_INGRESS
         case TranscriptEvent.METHOD_EGRESS:

@@ -63,12 +63,13 @@ ConnectionStart::ConnectionStart(bsl::uint8_t versionMajor,
 , d_mechanisms()
 , d_locales()
 {
-    bsl::ostringstream oss;
-    joinStrings(oss, locales.begin(), locales.end(), " ");
-    d_locales = oss.str();
-    oss.clear();
-    joinStrings(oss, mechanisms.begin(), mechanisms.end(), " ");
-    d_mechanisms = oss.str();
+    bsl::ostringstream localeStream;
+    joinStrings(localeStream, locales.begin(), locales.end(), " ");
+    d_locales = localeStream.str();
+
+    bsl::ostringstream mechanismStream;
+    joinStrings(mechanismStream, mechanisms.begin(), mechanisms.end(), " ");
+    d_mechanisms = mechanismStream.str();
 }
 
 bool ConnectionStart::decode(ConnectionStart* start,

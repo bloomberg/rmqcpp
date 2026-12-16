@@ -76,6 +76,7 @@ int main(int argc, char* argv[])
     rmqintegration::TestParameters params(__FILE__);
 
     bsl::string routingKey     = "";
+    bsl::string messageId      = "";
     int send_n                 = 0;
     int sleepPeriod            = 5;
     int maxOutstandingConfirms = 5;
@@ -93,6 +94,14 @@ int main(int argc, char* argv[])
             "The routing key for publishing messages",
             balcl::TypeInfo(&routingKey),
             balcl::OccurrenceInfo(routingKey),
+        },
+        {
+            "messageId",
+            "messageId",
+            "message-id to publish with. Empty means the library generates "
+            "one",
+            balcl::TypeInfo(&messageId),
+            balcl::OccurrenceInfo(messageId),
         },
         {
             "n|send",
@@ -218,7 +227,8 @@ int main(int argc, char* argv[])
          send_n == 0 || messagesSent < static_cast<size_t>(send_n);
          ++messagesSent) {
         rmqt::Message message(bsl::make_shared<bsl::vector<uint8_t> >(
-            messageText.cbegin(), messageText.cend()));
+                                  messageText.cbegin(), messageText.cend()),
+                              messageId);
 
         if (!persistent) {
             message.updateDeliveryMode(rmqt::DeliveryMode::NON_PERSISTENT);
@@ -237,6 +247,7 @@ int main(int argc, char* argv[])
         }
         else {
             BALL_LOG_ERROR << "Failed to send (rc: " << status
+                           << ", status: " << rmqp::Producer::toString(status)
                            << ") message: " << message;
         }
 

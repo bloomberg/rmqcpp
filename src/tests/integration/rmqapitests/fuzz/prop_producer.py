@@ -19,33 +19,21 @@ from __future__ import annotations
 from collections.abc import Iterator
 from itertools import islice
 
-from amqp_imposter.control.client import Transcript, pb
+from amqp_imposter.control.client import (
+    Transcript,
+    format_method,
+    pb,
+)
 
 from .prop_general import (
     PropertyViolation,
     check_recovers_within,
     client_stop_index,
     event_and_method,
-    matches_event_method,
-    settled_tags,
+    is_channel_invalidated,
+    tags_settled_by,
 )
 from .runner import ImposterCapture
-
-
-def ends_channel(line: pb.TranscriptLine) -> bool:
-    return (
-        line.event in (pb.TRANSCRIPT_EVENT_TCP_CONNECTED, pb.TRANSCRIPT_EVENT_TCP_DOWN)
-        or matches_event_method(
-            line,
-            pb.TRANSCRIPT_EVENT_METHOD_INGRESS,
-            pb.ChannelOpen,
-            pb.ChannelClose,
-            pb.ConnectionClose,
-        )
-        or matches_event_method(
-            line, pb.TRANSCRIPT_EVENT_METHOD_EGRESS, pb.ChannelClose, pb.ConnectionClose
-        )
-    )
 
 
 def settled_publishes_by_line(
@@ -55,7 +43,7 @@ def settled_publishes_by_line(
     next_delivery_tag: int | None = None
 
     for line in transcript:
-        if ends_channel(line):
+        if is_channel_invalidated(line):
             unconfirmed_publishes = {}
             next_delivery_tag = None
 
@@ -80,11 +68,7 @@ def settled_publishes_by_line(
                 settled_publishes = [
                     unconfirmed_publishes.pop(tag)
                     for tag in sorted(
-                        settled_tags(
-                            frozenset(unconfirmed_publishes),
-                            confirm.delivery_tag,
-                            confirm.multiple,
-                        )
+                        tags_settled_by(frozenset(unconfirmed_publishes), confirm)
                     )
                 ]
 
@@ -106,7 +90,8 @@ def check_confirm_select_before_publishing(
                 not confirming
             ):
                 return PropertyViolation(
-                    "Missed Confirm.Select before publishing", line.index
+                    f"Missed {format_method(pb.ConfirmSelect())!r} before publishing",
+                    line.index,
                 )
 
     return None
@@ -150,7 +135,7 @@ def check_max_unconfirmed(
     n_unconfirmed = 0
 
     for line, settled_publish in settled_publishes_by_line(capture.transcript):
-        if ends_channel(line):
+        if is_channel_invalidated(line):
             n_unconfirmed = 0
 
         match event_and_method(line):

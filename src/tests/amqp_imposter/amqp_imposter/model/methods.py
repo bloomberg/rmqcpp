@@ -53,11 +53,9 @@ class ConnectionStart:
 
     version_major: Exact[Octet] = HOLE
     version_minor: Exact[Octet] = HOLE
+    server_properties: Exact[Table] = HOLE
     mechanisms: Exact[tuple[str, ...]] = HOLE
     locales: Exact[tuple[str, ...]] = HOLE
-    publisher_confirms: Exact[bool] = HOLE
-    basic_nack: Exact[bool] = HOLE
-    consumer_cancel_notify: Exact[bool] = HOLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +63,7 @@ class ConnectionStartOk:
     CLASS_ID: ClassVar[ClassId] = ClassId.CONNECTION
     METHOD_ID: ClassVar[int] = 11
 
+    client_properties: Arbitrary[Table] = GEN_EMPTY_TABLE
     mechanism: Exact[ShortStr] = HOLE
     locale: Exact[ShortStr] = HOLE
     response: Arbitrary[str] = GEN_EMPTY_STR
