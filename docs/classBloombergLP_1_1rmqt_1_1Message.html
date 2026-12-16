@@ -68,6 +68,7 @@ $(function() {
 <div class="header">
   <div class="summary">
 <a href="#pub-methods">Public Member Functions</a> &#124;
+<a href="#friends">Friends</a> &#124;
 <a href="classBloombergLP_1_1rmqt_1_1Message-members.html">List of all members</a>  </div>
   <div class="headertitle"><div class="title">BloombergLP::rmqt::Message Class Reference</div></div>
 </div><!--header-->
@@ -80,7 +81,7 @@ $(function() {
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
-<tr class="memitem:a2b90d0511425836fe198f89057bd4741"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html#a2b90d0511425836fe198f89057bd4741">Message</a> (const bsl::shared_ptr&lt; bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const bsl::string &amp;<a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html#a078d3dec2b0eb4409fa51d6eb36506dd">messageId</a>=&quot;&quot;, const bsl::shared_ptr&lt; <a class="el" href="structBloombergLP_1_1rmqt_1_1FieldTable.html">rmqt::FieldTable</a> &gt; &amp;headers=bsl::shared_ptr&lt; <a class="el" href="structBloombergLP_1_1rmqt_1_1FieldTable.html">rmqt::FieldTable</a> &gt;())</td></tr>
+<tr class="memitem:a2b90d0511425836fe198f89057bd4741"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html#a2b90d0511425836fe198f89057bd4741">Message</a> (const bsl::shared_ptr&lt; bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const bsl::string &amp;messageId=&quot;&quot;, const bsl::shared_ptr&lt; <a class="el" href="structBloombergLP_1_1rmqt_1_1FieldTable.html">rmqt::FieldTable</a> &gt; &amp;headers=bsl::shared_ptr&lt; <a class="el" href="structBloombergLP_1_1rmqt_1_1FieldTable.html">rmqt::FieldTable</a> &gt;())</td></tr>
 <tr class="memdesc:a2b90d0511425836fe198f89057bd4741"><td class="mdescLeft">&#160;</td><td class="mdescRight">RabbitMQ message constructor. By default, message will have persistent delivery-mode.  <a href="classBloombergLP_1_1rmqt_1_1Message.html#a2b90d0511425836fe198f89057bd4741">More...</a><br /></td></tr>
 <tr class="separator:a2b90d0511425836fe198f89057bd4741"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aabb1618aaa6bbf9ecb50d2ac3c1415f8"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html#aabb1618aaa6bbf9ecb50d2ac3c1415f8">Message</a> (const bsl::shared_ptr&lt; bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">rmqt::Properties</a> &amp;properties)</td></tr>
@@ -89,19 +90,9 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a045bf11cdece3aef928f4855f5a8c4a6"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html#a045bf11cdece3aef928f4855f5a8c4a6">Message</a> (const bsl::shared_ptr&lt; const bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">rmqt::Properties</a> &amp;properties)</td></tr>
 <tr class="memdesc:a045bf11cdece3aef928f4855f5a8c4a6"><td class="mdescLeft">&#160;</td><td class="mdescRight">RabbitMQ message constructor. By default, message will have persistent delivery-mode.  <a href="classBloombergLP_1_1rmqt_1_1Message.html#a045bf11cdece3aef928f4855f5a8c4a6">More...</a><br /></td></tr>
 <tr class="separator:a045bf11cdece3aef928f4855f5a8c4a6"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:abbd903d5b1e9c3a3a17d02811c3bd738"><td class="memItemLeft" align="right" valign="top">const bdlb::Guid &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html#abbd903d5b1e9c3a3a17d02811c3bd738">guid</a> () const</td></tr>
-<tr class="memdesc:abbd903d5b1e9c3a3a17d02811c3bd738"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html" title="An AMQP content message.">Message</a> GUID.  <a href="classBloombergLP_1_1rmqt_1_1Message.html#abbd903d5b1e9c3a3a17d02811c3bd738">More...</a><br /></td></tr>
-<tr class="separator:abbd903d5b1e9c3a3a17d02811c3bd738"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a078d3dec2b0eb4409fa51d6eb36506dd"><td class="memItemLeft" align="right" valign="top"><a id="a078d3dec2b0eb4409fa51d6eb36506dd" name="a078d3dec2b0eb4409fa51d6eb36506dd"></a>
-const bsl::string &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>messageId</b> () const</td></tr>
-<tr class="memdesc:a078d3dec2b0eb4409fa51d6eb36506dd"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html" title="An AMQP content message.">Message</a> id. <br /></td></tr>
-<tr class="separator:a078d3dec2b0eb4409fa51d6eb36506dd"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a2c779108baedc9964de49e187e18a20c"><td class="memItemLeft" align="right" valign="top"><a id="a2c779108baedc9964de49e187e18a20c" name="a2c779108baedc9964de49e187e18a20c"></a>
-const bsl::shared_ptr&lt; <a class="el" href="structBloombergLP_1_1rmqt_1_1FieldTable.html">rmqt::FieldTable</a> &gt; &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>headers</b> () const</td></tr>
-<tr class="separator:a2c779108baedc9964de49e187e18a20c"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a9196ec67b424d8ec01ed3d93ab775ca8"><td class="memItemLeft" align="right" valign="top"><a id="a9196ec67b424d8ec01ed3d93ab775ca8" name="a9196ec67b424d8ec01ed3d93ab775ca8"></a>
-<a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">rmqt::Properties</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>properties</b> ()</td></tr>
-<tr class="separator:a9196ec67b424d8ec01ed3d93ab775ca8"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aff740b44f40bbe263274259fa6b8fc14"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html#aff740b44f40bbe263274259fa6b8fc14">BSLS_DEPRECATE_FEATURE</a> (&quot;rmq&quot;, &quot;Message::guid&quot;, &quot;use messageId(), or stream the message&quot;) const bdlb</td></tr>
+<tr class="memdesc:aff740b44f40bbe263274259fa6b8fc14"><td class="mdescLeft">&#160;</td><td class="mdescRight">This library's internal identifier for the message.  <a href="classBloombergLP_1_1rmqt_1_1Message.html#aff740b44f40bbe263274259fa6b8fc14">More...</a><br /></td></tr>
+<tr class="separator:aff740b44f40bbe263274259fa6b8fc14"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6f371c0f60d97497df531532d4e3689e"><td class="memItemLeft" align="right" valign="top"><a id="a6f371c0f60d97497df531532d4e3689e" name="a6f371c0f60d97497df531532d4e3689e"></a>
 const <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">rmqt::Properties</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>properties</b> () const</td></tr>
 <tr class="separator:a6f371c0f60d97497df531532d4e3689e"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -125,6 +116,12 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>updateMessagePriority
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>isPersistent</b> () const</td></tr>
 <tr class="memdesc:adb34456f72ec70932c3cacf65fe940fb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Return true, if delivery-mode is persistent for the message. <br /></td></tr>
 <tr class="separator:adb34456f72ec70932c3cacf65fe940fb"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="friends" name="friends"></a>
+Friends</h2></td></tr>
+<tr class="memitem:aca41411718dae9b6eacc5f7e42c7c75d"><td class="memItemLeft" align="right" valign="top"><a id="aca41411718dae9b6eacc5f7e42c7c75d" name="aca41411718dae9b6eacc5f7e42c7c75d"></a>
+struct&#160;</td><td class="memItemRight" valign="bottom"><b>MessageInternal</b></td></tr>
+<tr class="separator:aca41411718dae9b6eacc5f7e42c7c75d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p >An AMQP content message. </p>
@@ -250,8 +247,8 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>isPersistent</b> () c
 </div>
 </div>
 <h2 class="groupheader">Member Function Documentation</h2>
-<a id="abbd903d5b1e9c3a3a17d02811c3bd738" name="abbd903d5b1e9c3a3a17d02811c3bd738"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#abbd903d5b1e9c3a3a17d02811c3bd738">&#9670;&nbsp;</a></span>guid()</h2>
+<a id="aff740b44f40bbe263274259fa6b8fc14" name="aff740b44f40bbe263274259fa6b8fc14"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aff740b44f40bbe263274259fa6b8fc14">&#9670;&nbsp;</a></span>BSLS_DEPRECATE_FEATURE()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -260,10 +257,33 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>isPersistent</b> () c
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">const bdlb::Guid &amp; BloombergLP::rmqt::Message::guid </td>
+          <td class="memname">BloombergLP::rmqt::Message::BSLS_DEPRECATE_FEATURE </td>
           <td>(</td>
-          <td class="paramname"></td><td>)</td>
-          <td> const</td>
+          <td class="paramtype">&quot;rmq&quot;&#160;</td>
+          <td class="paramname">, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">&quot;Message::guid&quot;&#160;</td>
+          <td class="paramname">, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">&quot;use &#160;</td>
+          <td class="paramname"><em>messageId</em>(), </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">or stream the message&quot;&#160;</td>
+          <td class="paramname">&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td> const</td>
         </tr>
       </table>
   </td>
@@ -273,7 +293,9 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>isPersistent</b> () c
 </table>
 </div><div class="memdoc">
 
-<p><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html" title="An AMQP content message.">Message</a> GUID. </p>
+<p>This library's internal identifier for the message. </p>
+<dl class="deprecated"><dt><b><a class="el" href="deprecated.html#_deprecated000004">Deprecated:</a></b></dt><dd>Use <code>messageId()</code>. </dd></dl>
+<p >Not meaningful to callers and unrelated to <code>messageId()</code>. It used to equal <code>messageId()</code> when the caller supplied a GUID string, which is no longer the case.</p>
 <dl class="section return"><dt>Returns</dt><dd>A globally unique identifier of the message </dd></dl>
 
 </div>

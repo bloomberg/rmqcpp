@@ -102,7 +102,7 @@ Public Member Functions</h2></td></tr>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p >Abstract class for message transformations. </p>
 <p >Thread safety: a transformer may be called from several threads at once. A producer calls <code>transform</code> on each thread which sends, a consumer calls <code>inverseTransform</code> on its thread pool, and one transformer may be shared by several producers and consumers. Implementations must therefore be safe to call concurrently, e.g. keep no per-message state in members, or guard it. <code>name</code> must always return the same value.</p>
-<p >A transformation may add its own headers, conventionally named <code>sdk.transform.&lt;name&gt;.&lt;header&gt;</code>. It must not add or remove the <code>k_ORDER</code> or marker headers, which the library manages. </p>
+<p >A transformation may add its own headers, conventionally named <code>sdk.transform.&lt;name&gt;.&lt;header&gt;</code>. It must not add or remove the <code>k_ORDER</code> or marker headers, which the library manages. <code>sdk.guid</code> is also the library's, and is rewritten before the message goes on the wire. </p>
 </div><h2 class="groupheader">Member Function Documentation</h2>
 <a id="abdc6e12ed1d4df7150f6c005ea53f17c" name="abdc6e12ed1d4df7150f6c005ea53f17c"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#abdc6e12ed1d4df7150f6c005ea53f17c">&#9670;&nbsp;</a></span>inverseTransform()</h2>
