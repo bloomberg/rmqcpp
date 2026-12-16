@@ -237,6 +237,7 @@ int main(int argc, char* argv[])
         }
         else {
             BALL_LOG_ERROR << "Failed to send (rc: " << status
+                           << ", status: " << rmqp::Producer::toString(status)
                            << ") message: " << message;
         }
 
