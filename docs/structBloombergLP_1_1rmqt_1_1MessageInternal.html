@@ -89,8 +89,14 @@ static const bdlb::Guid &amp;&#160;</td><td class="memItemRight" valign="bottom"
 <tr class="separator:a61f2ffab9ef840948884456fa25522eb"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a760976d67d2e6dd1d5b4bfaaa86f9902"><td class="memItemLeft" align="right" valign="top">static bsl::optional&lt; bdlb::Guid &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structBloombergLP_1_1rmqt_1_1MessageInternal.html#a760976d67d2e6dd1d5b4bfaaa86f9902">guidFromHeader</a> (const <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">Properties</a> &amp;properties)</td></tr>
 <tr class="separator:a760976d67d2e6dd1d5b4bfaaa86f9902"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3daebe26f93672c0918bf0aae653b1bc"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structBloombergLP_1_1rmqt_1_1MessageInternal.html#a3daebe26f93672c0918bf0aae653b1bc">defaultMessageIdToGuid</a> (<a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">Properties</a> *properties, const bdlb::Guid &amp;<a class="el" href="structBloombergLP_1_1rmqt_1_1MessageInternal.html#ab705d626256d162c1eb7bb43b445ecc8">guid</a>)</td></tr>
+<tr class="separator:a3daebe26f93672c0918bf0aae653b1bc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aeeecadb681737b54036ae557e53c85a8"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html">Message</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structBloombergLP_1_1rmqt_1_1MessageInternal.html#aeeecadb681737b54036ae557e53c85a8">rebuild</a> (const bsl::shared_ptr&lt; const bsl::vector&lt; uint8_t &gt; &gt; &amp;rawData, const <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">Properties</a> &amp;properties, const bdlb::Guid &amp;<a class="el" href="structBloombergLP_1_1rmqt_1_1MessageInternal.html#ab705d626256d162c1eb7bb43b445ecc8">guid</a>)</td></tr>
 <tr class="separator:aeeecadb681737b54036ae557e53c85a8"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a32b3d73bb43162c663eae0f8ed4bd01f"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">Properties</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structBloombergLP_1_1rmqt_1_1MessageInternal.html#a32b3d73bb43162c663eae0f8ed4bd01f">wireProperties</a> (const <a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html">Message</a> &amp;message)</td></tr>
+<tr class="separator:a32b3d73bb43162c663eae0f8ed4bd01f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa977c99befe15345364b3c937f9cf302"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html">Message</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structBloombergLP_1_1rmqt_1_1MessageInternal.html#aa977c99befe15345364b3c937f9cf302">onWire</a> (const <a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html">Message</a> &amp;message)</td></tr>
+<tr class="separator:aa977c99befe15345364b3c937f9cf302"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-attribs" name="pub-static-attribs"></a>
 Static Public Attributes</h2></td></tr>
@@ -101,6 +107,44 @@ Static Public Attributes</h2></td></tr>
 <div class="textblock"><p ><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html" title="An AMQP content message.">Message</a> internals shared between this library's packages. </p>
 <p >This header is not installed, so an application building against a released library cannot include it. Nothing here is part of the library's interface and all of it may change between releases. </p>
 </div><h2 class="groupheader">Member Function Documentation</h2>
+<a id="a3daebe26f93672c0918bf0aae653b1bc" name="a3daebe26f93672c0918bf0aae653b1bc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3daebe26f93672c0918bf0aae653b1bc">&#9670;&nbsp;</a></span>defaultMessageIdToGuid()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void BloombergLP::rmqt::MessageInternal::defaultMessageIdToGuid </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">rmqt::Properties</a> *&#160;</td>
+          <td class="paramname"><em>properties</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const bdlb::Guid &amp;&#160;</td>
+          <td class="paramname"><em>guid</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p >Write <code>guid</code> into <code>properties</code>' <code>messageId</code> if it has none</p>
+<p >Applied at construction so a message always has an id to read, and again on the wire, since <code>properties()</code> is public and the value may have been cleared since. </p>
+
+</div>
+</div>
 <a id="a760976d67d2e6dd1d5b4bfaaa86f9902" name="a760976d67d2e6dd1d5b4bfaaa86f9902"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a760976d67d2e6dd1d5b4bfaaa86f9902">&#9670;&nbsp;</a></span>guidFromHeader()</h2>
 
@@ -125,6 +169,34 @@ Static Public Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 <p >The guid in <code>properties</code>' <code>k_GUID_HEADER</code>, unset if absent or unparseable </p>
+
+</div>
+</div>
+<a id="aa977c99befe15345364b3c937f9cf302" name="aa977c99befe15345364b3c937f9cf302"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa977c99befe15345364b3c937f9cf302">&#9670;&nbsp;</a></span>onWire()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html">Message</a> BloombergLP::rmqt::MessageInternal::onWire </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html">Message</a> &amp;&#160;</td>
+          <td class="paramname"><em>message</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p ><code>message</code> as it goes on the wire</p>
+<p >A copy: <code>message</code> keeps the properties it was given. </p>
 
 </div>
 </div>
@@ -167,8 +239,8 @@ Static Public Attributes</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
-<p >Rebuild a message with <code>guid</code>, leaving <code>properties</code> as given</p>
-<p >For content read back off the wire, and for a message this library re-expresses in process while transforming it. Unlike the public constructors it writes nothing into <code>properties</code>, so a consumed message reaches the application as the broker delivered it. The publish path stamps the header, in <code>rmqamqp::MessageWithRoute</code>.</p>
+<p >Rebuild a message with <code>guid</code> rather than a generated one</p>
+<p >For content read back off the wire, and for a message this library re-expresses in process while transforming it. Like the public constructors it defaults an empty <code>messageId</code> and stamps no header, so a consumed message reaches the application as the broker delivered it. <code>onWire</code> is what stamps, on the publish path.</p>
 <p >Callers rebuilding a message they already hold pass that message's guid. Callers rebuilding content off the wire generate one, so a delivery does not inherit the guid of whoever published it. </p>
 
 </div>
@@ -208,6 +280,33 @@ Static Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p >Write <code>guid</code> into <code>properties</code>' <code>k_GUID_HEADER</code></p>
 <p >Writes in place, so <code>properties</code> must own its header table. Copying <code><a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html" title="Properties is an minimal abstraction of the properties one can set on a message.">Properties</a></code> or <code><a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html" title="An AMQP content message.">Message</a></code> gives the copy its own. </p>
+
+</div>
+</div>
+<a id="a32b3d73bb43162c663eae0f8ed4bd01f" name="a32b3d73bb43162c663eae0f8ed4bd01f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a32b3d73bb43162c663eae0f8ed4bd01f">&#9670;&nbsp;</a></span>wireProperties()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structBloombergLP_1_1rmqt_1_1Properties.html">Properties</a> BloombergLP::rmqt::MessageInternal::wireProperties </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classBloombergLP_1_1rmqt_1_1Message.html">Message</a> &amp;&#160;</td>
+          <td class="paramname"><em>message</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p ><code>message</code>'s properties as they go on the wire, carrying <code>k_GUID_HEADER</code> </p>
 
 </div>
 </div>

@@ -18,6 +18,6 @@ var searchData=
   ['transformstate_15',['transformState',['../classBloombergLP_1_1rmqt_1_1Envelope.html#ab3b4685bfe5fced0fb14b91f6fa47310',1,'BloombergLP::rmqt::Envelope']]],
   ['tryresult_16',['tryResult',['../classBloombergLP_1_1rmqt_1_1Future.html#ad4241559157ee4b8059d85a6045e8a2c',1,'BloombergLP::rmqt::Future']]],
   ['trysend_17',['trySend',['../classBloombergLP_1_1rmqa_1_1ProducerImpl.html#a7119b6a36fbf3d2d5ece026dcf9ecb0d',1,'BloombergLP::rmqa::ProducerImpl::trySend()'],['../classBloombergLP_1_1rmqp_1_1Producer.html#a9f32435017734398940f9f7e1efe7703',1,'BloombergLP::rmqp::Producer::trySend()']]],
-  ['type_18',['type',['../structBloombergLP_1_1rmqt_1_1Properties.html#ac4315f2d3180aa8fe1d90192b677a075',1,'BloombergLP::rmqt::Properties']]],
-  ['type_19',['Type',['../classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255',1,'BloombergLP::rmqt::ConsumerAck']]]
+  ['type_18',['Type',['../classBloombergLP_1_1rmqt_1_1ConsumerAck.html#a3d7a2a3cc90552b6915d593c7c768255',1,'BloombergLP::rmqt::ConsumerAck']]],
+  ['type_19',['type',['../structBloombergLP_1_1rmqt_1_1Properties.html#ac4315f2d3180aa8fe1d90192b677a075',1,'BloombergLP::rmqt::Properties']]]
 ];
