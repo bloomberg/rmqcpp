@@ -20,6 +20,7 @@
 #include <rmqamqpt_basicproperties.h>
 #include <rmqamqpt_constants.h>
 #include <rmqamqpt_fieldvalue.h>
+#include <rmqamqpt_types.h>
 #include <rmqamqpt_writer.h>
 
 #include <rmqt_message.h>
@@ -63,9 +64,9 @@ class ContentHeader {
 
     const BasicProperties& properties() const { return d_properties; }
 
-    static bool decode(ContentHeader* contentHeader,
-                       const uint8_t* data,
-                       bsl::size_t dataLength);
+    static Types::DecodeResult decode(ContentHeader* contentHeader,
+                                      const uint8_t* data,
+                                      bsl::size_t dataLength);
     static void encode(Writer& output, const ContentHeader& contentHeader);
 
   private:

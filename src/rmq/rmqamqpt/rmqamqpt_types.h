@@ -43,6 +43,8 @@ class Types {
 
     typedef bsl::string ConsumerTag;
 
+    enum DecodeResult { DECODED, MALFORMED, NESTED_TOO_DEEP };
+
     static bool decodeLongString(bsl::string* string, rmqamqpt::Buffer* buffer);
 
     static bool decodeShortString(bsl::string* string,
@@ -77,6 +79,10 @@ class Types {
 
     static bool decodeFieldTable(rmqt::FieldTable* table,
                                  rmqamqpt::Buffer* buffer);
+
+    static DecodeResult
+    decodeFieldTableReportingDepth(rmqt::FieldTable* table,
+                                   rmqamqpt::Buffer* buffer);
 
     static void encodeFieldTable(Writer& output, const rmqt::FieldTable& table);
 
@@ -120,6 +126,19 @@ class Types {
         const uint8_t data = static_cast<uint8_t>(fieldType);
         output.write(&data, sizeof(data));
     }
+
+  private:
+    static DecodeResult decodeFieldValueAtDepth(rmqt::FieldValue* value,
+                                                rmqamqpt::Buffer* buffer,
+                                                int depth);
+
+    static DecodeResult decodeFieldArrayAtDepth(rmqt::FieldArray* fieldArray,
+                                                rmqamqpt::Buffer* buffer,
+                                                int depth);
+
+    static DecodeResult decodeFieldTableAtDepth(rmqt::FieldTable* table,
+                                                rmqamqpt::Buffer* buffer,
+                                                int depth);
 };
 
 } // namespace rmqamqpt

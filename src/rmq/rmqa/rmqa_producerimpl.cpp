@@ -15,7 +15,9 @@
 
 #include <rmqa_producerimpl.h>
 
+#include <rmqamqp_framer.h>
 #include <rmqamqp_sendchannel.h>
+#include <rmqamqpt_fieldvalue.h>
 #include <rmqio_eventloop.h>
 #include <rmqp_messagetransformer.h>
 #include <rmqt_confirmresponse.h>
@@ -30,6 +32,7 @@
 #include <bslmt_lockguard.h>
 #include <bslmt_mutex.h>
 #include <bsls_assert.h>
+#include <bsls_review.h>
 #include <bsls_systemtime.h>
 #include <bsls_timeinterval.h>
 
@@ -409,6 +412,15 @@ rmqp::Producer::SendStatus ProducerImpl::doSend(
     }
     const rmqt::Message& realMsg =
         d_transformers.size() > 0 ? transformedMsg : message;
+
+    BSLS_REVIEW_OPT(realMsg.payloadSize() <=
+                        rmqamqp::Framer::maxContentBodySize() &&
+                    "Content body exceeds the maximum size");
+
+    BSLS_REVIEW_OPT((!realMsg.properties().headers ||
+                     !rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(
+                         *realMsg.properties().headers)) &&
+                    "Headers exceed the maximum nesting depth");
 
     if (!registerUniqueCallback(realMsg, confirmCallback)) {
         d_sharedState->outstandingMessagesCap.post();

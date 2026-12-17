@@ -246,18 +246,19 @@ void writeErrorMsg(const bsl::string& propertyName, const T& value)
                    << " with value: " << value;
 }
 
-bool BasicProperties::decode(BasicProperties* props,
-                             const uint8_t* data,
-                             bsl::size_t dataLength)
+Types::DecodeResult BasicProperties::decode(BasicProperties* props,
+                                            const uint8_t* data,
+                                            bsl::size_t dataLength)
 {
     rmqamqpt::Buffer buffer(data, dataLength);
 
     uint16_t flags = 0;
     if (!buffer.copy<bdlb::BigEndianUint16>(&flags)) {
-        return false;
+        return Types::MALFORMED;
     }
 
-    bool success = true;
+    bool success                      = true;
+    Types::DecodeResult headersResult = Types::DECODED;
 
     rmqt::Properties properties;
 
@@ -281,8 +282,9 @@ bool BasicProperties::decode(BasicProperties* props,
     }
     if (flags & maskForProperty(HEADERS)) {
         properties.headers = bsl::make_shared<rmqt::FieldTable>();
-        if (!rmqamqpt::Types::decodeFieldTable(properties.headers.ptr(),
-                                               &buffer)) {
+        headersResult      = rmqamqpt::Types::decodeFieldTableReportingDepth(
+            properties.headers.ptr(), &buffer);
+        if (headersResult == Types::MALFORMED) {
             BALL_LOG_ERROR << "Decoding fail for basic property: "
                            << PROPERTY_NAMES[HEADERS];
             success = false;
@@ -381,7 +383,7 @@ bool BasicProperties::decode(BasicProperties* props,
         BALL_LOG_ERROR << "FAILED TO DECODE MORE PROPERTIES, SPEC EXTENDED?";
     }
     BALL_LOG_TRACE << "decoded props: " << *props;
-    return success;
+    return success ? headersResult : Types::MALFORMED;
 }
 
 bsl::size_t BasicProperties::encodedSize() const

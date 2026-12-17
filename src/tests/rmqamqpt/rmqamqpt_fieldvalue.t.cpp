@@ -17,6 +17,7 @@
 #include <rmqamqpt_types.h>
 #include <rmqamqpt_writer.h>
 
+#include <rmqtestutil_nestedfieldtable.h>
 #include <rmqtestutil_testsuite.t.h>
 
 #include <gmock/gmock.h>
@@ -242,3 +243,57 @@ const FieldValueTestCase k_FV_SIZE_TEST_CASES[] = {
 RMQTESTUTIL_TESTSUITE_P(FieldValueTests,
                         FieldValuePTests,
                         testing::ValuesIn(k_FV_SIZE_TEST_CASES));
+
+namespace {
+
+rmqt::FieldValue makeNestedFieldArray(int nestedLevels)
+{
+    rmqt::FieldValue nested(bsl::make_shared<rmqt::FieldArray>());
+    for (int level = 0; level < nestedLevels; ++level) {
+        bsl::shared_ptr<rmqt::FieldArray> outer =
+            bsl::make_shared<rmqt::FieldArray>();
+        outer->push_back(nested);
+        nested = rmqt::FieldValue(outer);
+    }
+    return nested;
+}
+
+} // namespace
+
+TEST(FieldValueNestingDepth, TableAtMaximumDepthIsWithinLimit)
+{
+    EXPECT_FALSE(rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(
+        *rmqtestutil::makeNestedFieldTable(
+            rmqamqpt::FieldValueUtil::maxNestingDepth())));
+}
+
+TEST(FieldValueNestingDepth, TableBeyondMaximumDepthExceedsLimit)
+{
+    EXPECT_TRUE(rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(
+        *rmqtestutil::makeNestedFieldTable(
+            rmqamqpt::FieldValueUtil::maxNestingDepth() + 1)));
+}
+
+TEST(FieldValueNestingDepth, ArraysCountTowardsDepth)
+{
+    const int maxDepth = rmqamqpt::FieldValueUtil::maxNestingDepth();
+
+    rmqt::FieldTable withinLimit;
+    withinLimit["arrays"] = makeNestedFieldArray(maxDepth - 1);
+    rmqt::FieldTable beyondLimit;
+    beyondLimit["arrays"] = makeNestedFieldArray(maxDepth);
+
+    EXPECT_FALSE(rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(withinLimit));
+    EXPECT_TRUE(rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(beyondLimit));
+}
+
+TEST(FieldValueNestingDepth, CyclicTableExceedsLimit)
+{
+    bsl::shared_ptr<rmqt::FieldTable> table =
+        bsl::make_shared<rmqt::FieldTable>();
+    (*table)["self"] = rmqt::FieldValue(table);
+
+    EXPECT_TRUE(rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(*table));
+
+    table->clear();
+}

@@ -51,6 +51,10 @@ class FieldValue {
 };
 
 struct FieldValueUtil {
+    static int maxNestingDepth();
+
+    static bool exceedsMaxNestingDepth(const rmqt::FieldTable& table);
+
     static bsl::size_t encodedSize(const rmqt::FieldValue& fv);
     static bsl::size_t encodedValueSize(const rmqt::FieldValue& fv);
 

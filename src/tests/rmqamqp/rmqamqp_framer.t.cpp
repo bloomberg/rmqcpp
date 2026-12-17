@@ -17,13 +17,17 @@
 
 #include <rmqamqpt_connectionmethod.h>
 #include <rmqamqpt_connectionopen.h>
+#include <rmqamqpt_fieldvalue.h>
 #include <rmqamqpt_writer.h>
 #include <rmqio_serializedframe.h>
 #include <rmqt_fieldvalue.h>
 #include <rmqt_message.h>
 #include <rmqt_messageinternal.h>
+#include <rmqt_properties.h>
+#include <rmqtestutil_nestedfieldtable.h>
 
 #include <bdlb_guid.h>
+#include <bdlb_guidutil.h>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -561,6 +565,127 @@ TEST_F(ContentDecodeTests, MultipleContentBody)
     EXPECT_EQ(message.payloadSize(), 10);
     EXPECT_EQ(memcmp(message.payload(), data1, 5), 0);
     EXPECT_EQ(memcmp(message.payload() + 5, data2, 5), 0);
+}
+
+TEST_F(ContentDecodeTests, BodySizeAboveMaximumIsDiscarded)
+{
+    uint16_t channel;
+    rmqamqp::Framer framer;
+    rmqamqp::Message received;
+    const uint64_t bodySize = framer.maxContentBodySize() + 1;
+
+    const bdlb::Guid publishedGuid = bdlb::GuidUtil::generate();
+
+    rmqt::Properties messageProperties;
+    messageProperties.messageId = "message-id";
+    rmqt::MessageInternal::stampGuid(&messageProperties, publishedGuid);
+    rmqamqpt::BasicProperties properties(messageProperties);
+    rmqamqpt::ContentHeader contentHeader(
+        rmqamqpt::Constants::BASIC, bodySize, properties);
+
+    EXPECT_THAT(
+        framer.appendFrame(
+            &channel,
+            &received,
+            makeHeaderFrame(rmqamqpt::Constants::HEADER, 2, contentHeader)),
+        Eq(rmqamqp::Framer::OK));
+    EXPECT_EQ(channel, 2);
+    ASSERT_TRUE(received.is<rmqamqp::OversizeMessage>());
+    EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().reason(),
+              rmqamqp::OversizeMessage::BODY_TOO_LARGE);
+    EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().bodySize(), bodySize);
+    EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().properties(),
+              messageProperties);
+    EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().guid(),
+              bsl::optional<bdlb::Guid>(publishedGuid));
+
+    rmqamqpt::ContentBody contentBody(reinterpret_cast<const uint8_t*>("hello"),
+                                      5);
+    EXPECT_THAT(framer.appendFrame(
+                    &channel,
+                    &received,
+                    makeBodyFrame(rmqamqpt::Constants::BODY, 2, contentBody)),
+                Eq(rmqamqp::Framer::PARTIAL));
+}
+
+TEST_F(ContentDecodeTests, HeadersBeyondMaximumDepthAreDiscarded)
+{
+    uint16_t channel;
+    rmqamqp::Framer framer;
+    rmqamqp::Message received;
+
+    const bdlb::Guid publishedGuid = bdlb::GuidUtil::generate();
+
+    rmqt::Properties messageProperties;
+    messageProperties.messageId = "message-id";
+    messageProperties.headers   = rmqtestutil::makeNestedFieldTable(
+        rmqamqpt::FieldValueUtil::maxNestingDepth() + 1);
+    rmqt::MessageInternal::stampGuid(&messageProperties, publishedGuid);
+    rmqamqpt::ContentHeader contentHeader(
+        rmqamqpt::Constants::BASIC,
+        5,
+        rmqamqpt::BasicProperties(messageProperties));
+
+    EXPECT_THAT(
+        framer.appendFrame(
+            &channel,
+            &received,
+            makeHeaderFrame(rmqamqpt::Constants::HEADER, 2, contentHeader)),
+        Eq(rmqamqp::Framer::OK));
+    ASSERT_TRUE(received.is<rmqamqp::OversizeMessage>());
+    const rmqamqp::OversizeMessage oversize =
+        received.the<rmqamqp::OversizeMessage>();
+    EXPECT_EQ(oversize.reason(), rmqamqp::OversizeMessage::HEADERS_TOO_DEEP);
+    EXPECT_EQ(oversize.properties().messageId.value_or(""), "message-id");
+    EXPECT_FALSE(oversize.properties().headers);
+    EXPECT_EQ(oversize.guid(), bsl::optional<bdlb::Guid>(publishedGuid));
+
+    rmqamqpt::ContentBody contentBody(reinterpret_cast<const uint8_t*>("hello"),
+                                      5);
+    EXPECT_THAT(framer.appendFrame(
+                    &channel,
+                    &received,
+                    makeBodyFrame(rmqamqpt::Constants::BODY, 2, contentBody)),
+                Eq(rmqamqp::Framer::PARTIAL));
+
+    rmqamqpt::Frame methodFrame;
+    rmqamqp::Framer::makeMethodFrame(
+        &methodFrame,
+        2,
+        rmqamqpt::ConnectionMethod(rmqamqpt::ConnectionOpen()));
+    EXPECT_THAT(framer.appendFrame(&channel, &received, methodFrame),
+                Eq(rmqamqp::Framer::OK));
+}
+
+TEST_F(ContentDecodeTests, HeadersBeyondMaximumDepthWithEmptyBody)
+{
+    uint16_t channel;
+    rmqamqp::Framer framer;
+    rmqamqp::Message received;
+
+    rmqt::Properties messageProperties;
+    messageProperties.headers = rmqtestutil::makeNestedFieldTable(
+        rmqamqpt::FieldValueUtil::maxNestingDepth() + 1);
+    rmqamqpt::ContentHeader contentHeader(
+        rmqamqpt::Constants::BASIC,
+        0,
+        rmqamqpt::BasicProperties(messageProperties));
+
+    EXPECT_THAT(
+        framer.appendFrame(
+            &channel,
+            &received,
+            makeHeaderFrame(rmqamqpt::Constants::HEADER, 2, contentHeader)),
+        Eq(rmqamqp::Framer::OK));
+    EXPECT_TRUE(received.is<rmqamqp::OversizeMessage>());
+
+    rmqamqpt::Frame methodFrame;
+    rmqamqp::Framer::makeMethodFrame(
+        &methodFrame,
+        2,
+        rmqamqpt::ConnectionMethod(rmqamqpt::ConnectionOpen()));
+    EXPECT_THAT(framer.appendFrame(&channel, &received, methodFrame),
+                Eq(rmqamqp::Framer::OK));
 }
 
 TEST_F(ContentDecodeTests, ClearChannelTest)
