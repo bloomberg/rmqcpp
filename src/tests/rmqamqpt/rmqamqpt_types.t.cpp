@@ -919,6 +919,27 @@ TEST(TypesNestingDepth, TableBeyondMaximumDepthIsNestedTooDeep)
     EXPECT_FALSE(rmqamqpt::Types::decodeFieldTable(&table, &buffer));
 }
 
+TEST(TypesNestingDepth, TableBeyondMaximumDepthKeepsShallowTopLevelFields)
+{
+    rmqt::FieldTable headers = *rmqtestutil::makeNestedFieldTable(
+        rmqamqpt::FieldValueUtil::maxNestingDepth() + 1);
+    headers["a-before"] = rmqt::FieldValue(bsl::string("first"));
+    headers["z-after"]  = rmqt::FieldValue(bsl::int32_t(7));
+
+    const BufferType storage = encodeFieldTable(headers);
+    rmqamqpt::Buffer buffer(storage.data(), storage.size());
+    rmqt::FieldTable table;
+    EXPECT_THAT(
+        rmqamqpt::Types::decodeFieldTableReportingDepth(&table, &buffer),
+        Eq(rmqamqpt::Types::NESTED_TOO_DEEP));
+
+    EXPECT_THAT(buffer.available(), Eq(0));
+    EXPECT_THAT(table.size(), Eq(2));
+    EXPECT_THAT(table.count("nested"), Eq(0));
+    EXPECT_THAT(table["a-before"], Eq(rmqt::FieldValue(bsl::string("first"))));
+    EXPECT_THAT(table["z-after"], Eq(rmqt::FieldValue(bsl::int32_t(7))));
+}
+
 TEST(TypesNestingDepth, TruncatedTableIsMalformed)
 {
     BufferType storage =

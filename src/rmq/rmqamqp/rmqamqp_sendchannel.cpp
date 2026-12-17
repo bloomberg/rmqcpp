@@ -301,13 +301,10 @@ void SendChannel::processOversizeMessage(const OversizeMessage& message)
     }
 
     MessageWithRoute storedMsg;
-    if (recordReturnedMessage(
-            rmqt::MessageInternal::guidFromHeader(message.properties()),
-            &storedMsg)) {
+    if (recordReturnedMessage(message.guid(), &storedMsg)) {
         BALL_LOG_WARN << "Published message was returned by the broker. "
                          "It will not be queued or retried. The returned "
-                         "content exceeded the maximum body size and was "
-                         "discarded: "
+                         "content was discarded: "
                       << message << " Stored message: " << storedMsg.message()
                       << " Method basic.return: " << *d_basicReturn;
         d_basicReturn.reset();

@@ -27,6 +27,7 @@
 #include <rmqtestutil_nestedfieldtable.h>
 
 #include <bdlb_guid.h>
+#include <bdlb_guidutil.h>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -573,8 +574,11 @@ TEST_F(ContentDecodeTests, BodySizeAboveMaximumIsDiscarded)
     rmqamqp::Message received;
     const uint64_t bodySize = framer.maxContentBodySize() + 1;
 
+    const bdlb::Guid publishedGuid = bdlb::GuidUtil::generate();
+
     rmqt::Properties messageProperties;
     messageProperties.messageId = "message-id";
+    rmqt::MessageInternal::stampGuid(&messageProperties, publishedGuid);
     rmqamqpt::BasicProperties properties(messageProperties);
     rmqamqpt::ContentHeader contentHeader(
         rmqamqpt::Constants::BASIC, bodySize, properties);
@@ -592,6 +596,8 @@ TEST_F(ContentDecodeTests, BodySizeAboveMaximumIsDiscarded)
     EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().bodySize(), bodySize);
     EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().properties(),
               messageProperties);
+    EXPECT_EQ(received.the<rmqamqp::OversizeMessage>().guid(),
+              bsl::optional<bdlb::Guid>(publishedGuid));
 
     rmqamqpt::ContentBody contentBody(reinterpret_cast<const uint8_t*>("hello"),
                                       5);
@@ -608,10 +614,13 @@ TEST_F(ContentDecodeTests, HeadersBeyondMaximumDepthAreDiscarded)
     rmqamqp::Framer framer;
     rmqamqp::Message received;
 
+    const bdlb::Guid publishedGuid = bdlb::GuidUtil::generate();
+
     rmqt::Properties messageProperties;
     messageProperties.messageId = "message-id";
     messageProperties.headers   = rmqtestutil::makeNestedFieldTable(
         rmqamqpt::FieldValueUtil::maxNestingDepth() + 1);
+    rmqt::MessageInternal::stampGuid(&messageProperties, publishedGuid);
     rmqamqpt::ContentHeader contentHeader(
         rmqamqpt::Constants::BASIC,
         5,
@@ -629,6 +638,7 @@ TEST_F(ContentDecodeTests, HeadersBeyondMaximumDepthAreDiscarded)
     EXPECT_EQ(oversize.reason(), rmqamqp::OversizeMessage::HEADERS_TOO_DEEP);
     EXPECT_EQ(oversize.properties().messageId.value_or(""), "message-id");
     EXPECT_FALSE(oversize.properties().headers);
+    EXPECT_EQ(oversize.guid(), bsl::optional<bdlb::Guid>(publishedGuid));
 
     rmqamqpt::ContentBody contentBody(reinterpret_cast<const uint8_t*>("hello"),
                                       5);

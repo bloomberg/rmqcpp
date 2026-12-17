@@ -284,10 +284,7 @@ Types::DecodeResult BasicProperties::decode(BasicProperties* props,
         properties.headers = bsl::make_shared<rmqt::FieldTable>();
         headersResult      = rmqamqpt::Types::decodeFieldTableReportingDepth(
             properties.headers.ptr(), &buffer);
-        if (headersResult == Types::NESTED_TOO_DEEP) {
-            properties.headers.reset();
-        }
-        else if (headersResult == Types::MALFORMED) {
+        if (headersResult == Types::MALFORMED) {
             BALL_LOG_ERROR << "Decoding fail for basic property: "
                            << PROPERTY_NAMES[HEADERS];
             success = false;

@@ -636,7 +636,8 @@ TEST(Methods_BasicProperties, HeadersBeyondMaximumDepthKeepOtherProperties)
                     &basicProps, data.data(), data.size()),
                 Eq(rmqamqpt::Types::NESTED_TOO_DEEP));
 
-    EXPECT_FALSE(basicProps.headers());
+    ASSERT_TRUE(basicProps.headers());
+    EXPECT_TRUE(basicProps.headers().value()->empty());
     ASSERT_TRUE(basicProps.messageId());
     EXPECT_THAT(basicProps.messageId().value(), Eq("message-id"));
 }

@@ -813,17 +813,49 @@ TEST_F(SendChannelTests, OversizedBasicReturnRespondsWithoutClosingChannel)
         rmqamqpt::Constants::NO_ROUTE;
     bsl::string replyText = "no-route";
 
-    EXPECT_CALL(d_mockConfirm,
-                conf(asPublished(msg),
-                     d_routingKey,
-                     rmqt::ConfirmResponse(replyCode, replyText)))
+    EXPECT_CALL(
+        d_mockConfirm,
+        conf(msg, d_routingKey, rmqt::ConfirmResponse(replyCode, replyText)))
         .Times(1);
 
     receiveReturn(*d_sendChannel, replyCode, replyText);
     d_sendChannel->processReceived(rmqamqp::Message(
         rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
                                  rmqamqp::Framer::maxContentBodySize() + 1,
-                                 msg.properties())));
+                                 asPublished(msg).properties(),
+                                 rmqt::MessageInternal::guid(msg))));
+    receiveAck(*d_sendChannel, 1);
+
+    EXPECT_THAT(d_sendChannel->inFlight(), Eq(0));
+    EXPECT_THAT(d_sendChannel->state(), Eq(rmqamqp::Channel::READY));
+}
+
+TEST_F(SendChannelTests, OverdeepBasicReturnCorrelatesOnGuidWithoutHeaders)
+{
+    startupExpectations(*d_sendChannel);
+
+    rmqt::Message msg(bsl::make_shared<bsl::vector<uint8_t> >(5, 'a'));
+
+    publishMessage(*d_sendChannel, msg);
+
+    rmqamqpt::Constants::AMQPReplyCode replyCode =
+        rmqamqpt::Constants::NO_ROUTE;
+    bsl::string replyText = "no-route";
+
+    EXPECT_CALL(
+        d_mockConfirm,
+        conf(msg, d_routingKey, rmqt::ConfirmResponse(replyCode, replyText)))
+        .Times(1);
+
+    rmqt::Properties headerlessProperties = msg.properties();
+    headerlessProperties.headers.reset();
+
+    receiveReturn(*d_sendChannel, replyCode, replyText);
+    d_sendChannel->processReceived(rmqamqp::Message(
+        rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::HEADERS_TOO_DEEP,
+                                 5,
+                                 headerlessProperties,
+                                 rmqt::MessageInternal::guid(msg))));
     receiveAck(*d_sendChannel, 1);
 
     EXPECT_THAT(d_sendChannel->inFlight(), Eq(0));

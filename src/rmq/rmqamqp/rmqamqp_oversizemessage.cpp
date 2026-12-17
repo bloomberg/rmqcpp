@@ -20,10 +20,12 @@ namespace rmqamqp {
 
 OversizeMessage::OversizeMessage(Reason reason,
                                  bsl::uint64_t bodySize,
-                                 const rmqt::Properties& properties)
+                                 const rmqt::Properties& properties,
+                                 const bsl::optional<bdlb::Guid>& guid)
 : d_reason(reason)
 , d_bodySize(bodySize)
 , d_properties(properties)
+, d_guid(guid)
 {
 }
 
@@ -40,10 +42,16 @@ bsl::ostream& operator<<(bsl::ostream& os, OversizeMessage::Reason reason)
 
 bsl::ostream& operator<<(bsl::ostream& os, const OversizeMessage& message)
 {
-    return os << "OversizeMessage = [ reason: " << message.reason()
-              << ", bodySize: " << message.bodySize()
-              << ", messageId: " << message.properties().messageId
-              << ", headers: OMITTED ]";
+    os << "OversizeMessage = [ reason: " << message.reason()
+       << ", bodySize: " << message.bodySize()
+       << ", messageId: " << message.properties().messageId << ", guid: ";
+    if (message.guid()) {
+        os << *message.guid();
+    }
+    else {
+        os << "NONE";
+    }
+    return os << ", headers: OMITTED ]";
 }
 
 } // namespace rmqamqp

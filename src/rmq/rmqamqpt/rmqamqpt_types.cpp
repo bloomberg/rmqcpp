@@ -39,6 +39,25 @@ BALL_LOG_SET_NAMESPACE_CATEGORY("RMQAMQPT.TYPES")
 
 namespace {
 
+bool skipNestedFieldValue(rmqamqpt::Buffer* buffer)
+{
+    bsl::uint8_t typeByte = 0;
+    if (!buffer->copy<bsl::uint8_t>(&typeByte) ||
+        (typeByte != rmqamqpt::FieldValue::FIELD_TABLE &&
+         typeByte != rmqamqpt::FieldValue::FIELD_ARRAY)) {
+        return false;
+    }
+
+    bsl::uint32_t length = 0;
+    if (!buffer->copy<bdlb::BigEndianUint32>(&length) ||
+        length > buffer->available()) {
+        return false;
+    }
+
+    buffer->skip(length);
+    return true;
+}
+
 template <typename T>
 bool decodeString(bsl::string* string, rmqamqpt::Buffer* buffer)
 {
@@ -555,6 +574,7 @@ Types::DecodeResult Types::decodeFieldTableAtDepth(rmqt::FieldTable* table,
         return MALFORMED;
     }
 
+    DecodeResult tableResult = DECODED;
     rmqamqpt::Buffer tBuffer = buffer->consume(fieldTableLength);
     while (tBuffer.available() > 0) {
         bsl::string fieldName;
@@ -564,14 +584,24 @@ Types::DecodeResult Types::decodeFieldTableAtDepth(rmqt::FieldTable* table,
         }
 
         rmqt::FieldValue value;
+        rmqamqpt::Buffer valueBuffer(tBuffer);
         const DecodeResult valueResult =
-            decodeFieldValueAtDepth(&value, &tBuffer, depth + 1);
+            decodeFieldValueAtDepth(&value, &valueBuffer, depth + 1);
+        if (valueResult == NESTED_TOO_DEEP && depth == 0) {
+            if (!skipNestedFieldValue(&tBuffer)) {
+                BALL_LOG_ERROR << "Cannot skip Field value: " << fieldName;
+                return MALFORMED;
+            }
+            tableResult = NESTED_TOO_DEEP;
+            continue;
+        }
         if (valueResult == MALFORMED) {
             BALL_LOG_ERROR << "Cannot read Field value: " << fieldName;
         }
         if (valueResult != DECODED) {
             return valueResult;
         }
+        tBuffer.skip(tBuffer.available() - valueBuffer.available());
 
         const bsl::pair<rmqt::FieldTable::iterator, bool> result =
             table->insert(bsl::make_pair(fieldName, value));
@@ -582,7 +612,7 @@ Types::DecodeResult Types::decodeFieldTableAtDepth(rmqt::FieldTable* table,
                            << "], dropping [" << value << "]";
         }
     }
-    return DECODED;
+    return tableResult;
 }
 
 void Types::encodeFieldTable(Writer& output, const rmqt::FieldTable& table)

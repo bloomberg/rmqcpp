@@ -18,7 +18,10 @@
 
 #include <rmqt_properties.h>
 
+#include <bdlb_guid.h>
+
 #include <bsl_cstdint.h>
+#include <bsl_optional.h>
 #include <bsl_ostream.h>
 
 namespace BloombergLP {
@@ -30,16 +33,19 @@ class OversizeMessage {
 
     OversizeMessage(Reason reason,
                     bsl::uint64_t bodySize,
-                    const rmqt::Properties& properties);
+                    const rmqt::Properties& properties,
+                    const bsl::optional<bdlb::Guid>& guid);
 
     Reason reason() const { return d_reason; }
     bsl::uint64_t bodySize() const { return d_bodySize; }
     const rmqt::Properties& properties() const { return d_properties; }
+    const bsl::optional<bdlb::Guid>& guid() const { return d_guid; }
 
   private:
     Reason d_reason;
     bsl::uint64_t d_bodySize;
     rmqt::Properties d_properties;
+    bsl::optional<bdlb::Guid> d_guid;
 }; // class OversizeMessage
 
 bsl::ostream& operator<<(bsl::ostream& os, OversizeMessage::Reason reason);

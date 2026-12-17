@@ -702,7 +702,8 @@ TEST_F(ReceiveChannelTests, OversizedDeliveryRejectedWithoutRequeue)
     receiveChannel->processReceived(rmqamqp::Message(
         rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
                                  Framer::maxContentBodySize() + 1,
-                                 rmqt::Properties())));
+                                 rmqt::Properties(),
+                                 bsl::nullopt)));
 
     EXPECT_THAT(receiveChannel->inFlight(), Eq(0));
     EXPECT_THAT(receiveChannel->state(), Eq(rmqamqp::Channel::READY));
@@ -727,7 +728,8 @@ TEST_F(ReceiveChannelTests, OversizedDeliveryAfterChannelCloseSentIsDropped)
     receiveChannel->processReceived(rmqamqp::Message(
         rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
                                  Framer::maxContentBodySize() + 1,
-                                 rmqt::Properties())));
+                                 rmqt::Properties(),
+                                 bsl::nullopt)));
 }
 
 TEST_F(ReceiveChannelTests, OversizeMessageAfterChannelCloseSentIsDropped)
@@ -750,7 +752,8 @@ TEST_F(ReceiveChannelTests, OversizeMessageAfterChannelCloseSentIsDropped)
     receiveChannel->processReceived(rmqamqp::Message(
         rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
                                  Framer::maxContentBodySize() + 1,
-                                 rmqt::Properties())));
+                                 rmqt::Properties(),
+                                 bsl::nullopt)));
 }
 
 TEST_F(ReceiveChannelTests, OversizedDeliveryForUnknownConsumerClosesChannel)
@@ -775,7 +778,8 @@ TEST_F(ReceiveChannelTests, OversizedDeliveryForUnknownConsumerClosesChannel)
     receiveChannel->processReceived(rmqamqp::Message(
         rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
                                  Framer::maxContentBodySize() + 1,
-                                 rmqt::Properties())));
+                                 rmqt::Properties(),
+                                 bsl::nullopt)));
 
     EXPECT_THAT(receiveChannel->state(),
                 Eq(rmqamqp::Channel::CHANNEL_CLOSE_SENT));
@@ -803,7 +807,8 @@ TEST_F(ReceiveChannelTests, PendingOversizedRejectKeepsMessageId)
     receiveChannel->processReceived(rmqamqp::Message(
         rmqamqp::OversizeMessage(rmqamqp::OversizeMessage::BODY_TOO_LARGE,
                                  Framer::maxContentBodySize() + 1,
-                                 properties)));
+                                 properties,
+                                 bsl::nullopt)));
 
     const MessageStore<rmqt::Message>::MessageList pending =
         receiveChannel->getMessagesOlderThan(bdlt::CurrentTime::utc() +

@@ -21,9 +21,12 @@
 #include <rmqamqpt_heartbeat.h>
 #include <rmqamqpt_method.h>
 #include <rmqamqpt_types.h>
+#include <rmqt_messageinternal.h>
+#include <rmqt_properties.h>
 
 #include <ball_log.h>
 #include <bdlb_bigendian.h>
+#include <bdlb_guid.h>
 #include <bslmf_assert.h>
 #include <bsls_assert.h>
 
@@ -31,6 +34,7 @@
 #include <bsl_cstdint.h>
 #include <bsl_istream.h>
 #include <bsl_memory.h>
+#include <bsl_optional.h>
 #include <bsl_ostream.h>
 #include <bsl_vector.h>
 
@@ -97,6 +101,19 @@ class MessageSerializer {
     const uint16_t d_channel;
     const bsl::size_t d_maxFrameSize;
 };
+
+OversizeMessage
+makeOversizeMessage(OversizeMessage::Reason reason,
+                    const rmqamqpt::ContentHeader& contentHeader)
+{
+    rmqt::Properties properties = contentHeader.properties().toProperties();
+    const bsl::optional<bdlb::Guid> guid =
+        rmqt::MessageInternal::guidFromHeader(properties);
+    if (reason == OversizeMessage::HEADERS_TOO_DEEP) {
+        properties.headers.reset();
+    }
+    return OversizeMessage(reason, contentHeader.bodySize(), properties, guid);
+}
 
 const uint64_t k_MAX_CONTENT_BODY_SIZE = RMQCPP_MAX_CONTENT_BODY_SIZE;
 BSLMF_ASSERT(RMQCPP_MAX_CONTENT_BODY_SIZE >= 1 &&
@@ -203,9 +220,8 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
                 discardContent(
                     receiveMessage,
                     frame.channel(),
-                    OversizeMessage(OversizeMessage::HEADERS_TOO_DEEP,
-                                    contentHeader.bodySize(),
-                                    contentHeader.properties().toProperties()));
+                    makeOversizeMessage(OversizeMessage::HEADERS_TOO_DEEP,
+                                        contentHeader));
                 return OK;
             }
 
@@ -218,9 +234,8 @@ Framer::ReturnCode Framer::appendFrame(uint16_t* receiveChannel,
                 discardContent(
                     receiveMessage,
                     frame.channel(),
-                    OversizeMessage(OversizeMessage::BODY_TOO_LARGE,
-                                    contentHeader.bodySize(),
-                                    contentHeader.properties().toProperties()));
+                    makeOversizeMessage(OversizeMessage::BODY_TOO_LARGE,
+                                        contentHeader));
                 return OK;
             }
 
