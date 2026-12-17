@@ -91,13 +91,22 @@ TEST(MessageTests, FromProperties)
                 Eq("text/plain; charset=us-ascii"));
 }
 
-TEST(MessageGuidTests, GuidTravelsInTheHeader)
+TEST(MessageTests, MessageIdIsReadableWhenTheCallerUnsetsIt)
 {
+    rmqt::Message msg(payload("foo"));
+    msg.properties().messageId.reset();
+
+    EXPECT_THAT(msg.messageId(), Eq(""));
+}
+
+TEST(MessageGuidTests, GuidIsNotWrittenIntoTheCallersProperties)
+{
+    // The header is a wire concern. `rmqt::MessageInternal::onWire` adds
+    // it, when the publish frame is built.
     const rmqt::Message msg(payload("foo"));
 
-    EXPECT_THAT(
-        guidHeader(msg),
-        Eq(bdlb::GuidUtil::guidToString(rmqt::MessageInternal::guid(msg))));
+    EXPECT_THAT(guidHeader(msg), Eq(bsl::nullopt));
+    EXPECT_FALSE(msg.headers());
 }
 
 TEST(MessageGuidTests, MessageIdIsTheGuidWhenTheCallerSetsNone)
@@ -141,12 +150,29 @@ TEST(MessageGuidTests, GuidShapedMessageIdIsNotAdopted)
                 Ne(rmqt::MessageInternal::guid(second)));
 }
 
+TEST(MessageGuidTests, TheWireCarriesAMessageIdWhenTheCallerClearsIt)
+{
+    // The constructors default an empty id to the guid, but `properties()`
+    // is public, so the rule has to hold on the wire too
+    rmqt::Message msg(payload("foo"));
+    msg.properties().messageId = "";
+
+    EXPECT_THAT(
+        rmqt::MessageInternal::wireProperties(msg).messageId.value(),
+        Eq(bdlb::GuidUtil::guidToString(rmqt::MessageInternal::guid(msg))));
+    EXPECT_THAT(
+        rmqt::MessageInternal::onWire(msg).messageId(),
+        Eq(bdlb::GuidUtil::guidToString(rmqt::MessageInternal::guid(msg))));
+    EXPECT_THAT(msg.messageId(), Eq(""));
+}
+
 TEST(MessageGuidTests, GuidIsRecoverableFromWireProperties)
 {
     const rmqt::Message sent(payload("foo"), "not-a-guid");
 
     const bsl::optional<bdlb::Guid> recovered =
-        rmqt::MessageInternal::guidFromHeader(sent.properties());
+        rmqt::MessageInternal::guidFromHeader(
+            rmqt::MessageInternal::wireProperties(sent));
 
     ASSERT_TRUE(recovered);
     EXPECT_THAT(*recovered, Eq(rmqt::MessageInternal::guid(sent)));
@@ -157,7 +183,7 @@ TEST(MessageGuidTests, GuidIsRecoverableWhenTheMessageIdIsTruncated)
     const bsl::string longId(300, 'x');
 
     const rmqt::Message sent(payload("foo"), longId);
-    rmqt::Properties wire = sent.properties();
+    rmqt::Properties wire = rmqt::MessageInternal::wireProperties(sent);
     wire.messageId        = longId.substr(0, 255);
 
     const bsl::optional<bdlb::Guid> recovered =
@@ -177,11 +203,10 @@ TEST(MessageGuidTests, CallerHeaderTableIsNotModified)
 
     EXPECT_THAT(*headers,
                 Not(Contains(Key(rmqt::MessageInternal::k_GUID_HEADER))));
-    EXPECT_THAT(
-        guidHeader(msg),
-        Eq(bdlb::GuidUtil::guidToString(rmqt::MessageInternal::guid(msg))));
+    EXPECT_THAT(guidHeader(msg), Eq(bsl::nullopt));
     EXPECT_THAT(msg.properties().headers->find("application-header"),
                 Ne(msg.properties().headers->end()));
+    EXPECT_THAT(msg.headers()->size(), Eq(1u));
 }
 
 TEST(MessageGuidTests, RecoveredGuidStillLeavesAMessageIdToRead)
@@ -268,9 +293,6 @@ TEST(MessageGuidTests, ConstructingFromConsumedPropertiesDoesNotInheritTheGuid)
 
     EXPECT_THAT(rmqt::MessageInternal::guid(forwarded),
                 Ne(rmqt::MessageInternal::guid(upstream)));
-    EXPECT_THAT(guidHeader(forwarded),
-                Eq(bdlb::GuidUtil::guidToString(
-                    rmqt::MessageInternal::guid(forwarded))));
     EXPECT_THAT(forwarded.messageId(), Eq("upstream-id"));
 }
 

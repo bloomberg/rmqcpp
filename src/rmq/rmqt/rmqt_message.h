@@ -83,10 +83,12 @@ class Message {
                            "use messageId(), or stream the message")
     const bdlb::Guid& guid() const { return d_guid; }
 
-    /// \brief Message id
+    /// \brief Message id, empty if the message has none
     const bsl::string& messageId() const
     {
-        return d_properties.messageId.value();
+        return d_properties.messageId.has_value()
+                   ? d_properties.messageId.value()
+                   : s_noMessageId;
     }
 
     const bsl::shared_ptr<rmqt::FieldTable>& headers() const
@@ -136,13 +138,15 @@ class Message {
   private:
     friend struct MessageInternal;
 
-    /// Construct with `guid` rather than generating one, and leave
-    /// `properties` as given rather than stamping the guid into its headers.
-    /// For `MessageInternal`, which is what the extra parameter distinguishes
+    /// Construct with `guid` rather than generating one. For
+    /// `MessageInternal`, which is what the extra parameter distinguishes
     /// this from the public overload above.
     Message(const bsl::shared_ptr<const bsl::vector<uint8_t> >& rawData,
             const rmqt::Properties& properties,
             const bdlb::Guid& guid);
+
+    /// Returned by `messageId()` when the properties carry none
+    static const bsl::string s_noMessageId;
 
     bdlb::Guid d_guid;
     bsl::shared_ptr<const bsl::vector<uint8_t> > d_message;

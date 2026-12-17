@@ -20,6 +20,7 @@
 #include <rmqt_properties.h>
 
 #include <bdlb_guidutil.h>
+#include <bslma_newdeleteallocator.h>
 
 #include <bsl_string.h>
 
@@ -41,21 +42,10 @@ initialiseProperties(const bsl::string& msgId = "",
     return p;
 }
 
-void defaultMessageIdToGuid(rmqt::Properties& p, const bdlb::Guid& guid)
-{
-    // messageId() reads the value unconditionally, so it cannot be left unset
-    if (p.messageId.value_or("").empty()) {
-        p.messageId = bdlb::GuidUtil::guidToString(guid);
-    }
-}
-
-void recordGuid(rmqt::Properties& p, const bdlb::Guid& guid)
-{
-    rmqt::MessageInternal::stampGuid(&p, guid);
-    defaultMessageIdToGuid(p, guid);
-}
-
 } // namespace
+
+const bsl::string
+    Message::s_noMessageId(&bslma::NewDeleteAllocator::singleton());
 
 Message::Message()
 : d_guid(bdlb::GuidUtil::generate())
@@ -73,7 +63,7 @@ Message::Message(const bsl::shared_ptr<bsl::vector<uint8_t> >& rawData,
 , d_message(rawData)
 , d_properties(initialiseProperties(messageId, headers))
 {
-    recordGuid(d_properties, d_guid);
+    MessageInternal::defaultMessageIdToGuid(&d_properties, d_guid);
 }
 
 Message::Message(const bsl::shared_ptr<const bsl::vector<uint8_t> >& rawData,
@@ -82,7 +72,7 @@ Message::Message(const bsl::shared_ptr<const bsl::vector<uint8_t> >& rawData,
 , d_message(rawData)
 , d_properties(properties)
 {
-    recordGuid(d_properties, d_guid);
+    MessageInternal::defaultMessageIdToGuid(&d_properties, d_guid);
 }
 
 Message::Message(const bsl::shared_ptr<bsl::vector<uint8_t> >& rawData,
@@ -91,7 +81,7 @@ Message::Message(const bsl::shared_ptr<bsl::vector<uint8_t> >& rawData,
 , d_message(rawData)
 , d_properties(properties)
 {
-    recordGuid(d_properties, d_guid);
+    MessageInternal::defaultMessageIdToGuid(&d_properties, d_guid);
 }
 
 Message::Message(const bsl::shared_ptr<const bsl::vector<uint8_t> >& rawData,
@@ -101,7 +91,7 @@ Message::Message(const bsl::shared_ptr<const bsl::vector<uint8_t> >& rawData,
 , d_message(rawData)
 , d_properties(properties)
 {
-    defaultMessageIdToGuid(d_properties, d_guid);
+    MessageInternal::defaultMessageIdToGuid(&d_properties, d_guid);
 }
 
 bsl::ostream& operator<<(bsl::ostream& os, const rmqt::Message& message)

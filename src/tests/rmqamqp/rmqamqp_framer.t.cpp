@@ -69,16 +69,22 @@ const size_t BYTES_HEADER_WITHOUT_GUID_DELIVERY_MODE = 52;
 
 class ContentDecodeTests : public ::testing::Test {
   public:
+    /// A message as the send channel puts it on the wire
+    ///
+    /// The guid header is added when the publish frame is built, not when
+    /// the message is constructed.
     static rmqt::Message
     messageMaker(const bsl::string& message,
                  const bsl::shared_ptr<rmqt::FieldTable>& headers =
                      bsl::shared_ptr<rmqt::FieldTable>())
     {
-        return rmqt::Message(
+        const rmqt::Message published(
             bsl::make_shared<bsl::vector<uint8_t> >(
                 bsl::vector<uint8_t>(message.begin(), message.end())),
             "", // generate random messageId
             headers);
+
+        return rmqt::MessageInternal::onWire(published);
     }
 
     rmqamqpt::Frame
@@ -384,7 +390,7 @@ TEST_F(ContentDecodeTests, GuidSurvivesAMessageIdTheWireTruncates)
         bsl::make_shared<bsl::vector<uint8_t> >(data.begin(), data.end()),
         longId);
 
-    rmqamqp::Message sendMessage(msg);
+    rmqamqp::Message sendMessage(rmqt::MessageInternal::onWire(msg));
     rmqamqp::Message receiveMessage;
     uint16_t inboundChannel, outboundChannel = 2;
 
@@ -593,8 +599,8 @@ TEST_F(ContentEncodeTests, ZeroBodySizeDoesNotProduceBodyFrame)
 TEST_F(ContentEncodeTests, SmallMessageIsEncodedInOneFrame)
 {
     const size_t messageBytes = 20;
-    rmqamqp::Message theMessage(
-        rmqt::Message(bsl::make_shared<bsl::vector<uint8_t> >(messageBytes)));
+    rmqamqp::Message theMessage(rmqt::MessageInternal::onWire(
+        rmqt::Message(bsl::make_shared<bsl::vector<uint8_t> >(messageBytes))));
     framer.makeFrames(&frames, 2u, theMessage);
 
     EXPECT_THAT(frames, SizeIs(2));
@@ -614,8 +620,8 @@ TEST_F(ContentEncodeTests, LargerMessageIsEncodedInTwoFrames)
     framer.makeFrames(
         &frames,
         2,
-        rmqamqp::Message(rmqt::Message(
-            bsl::make_shared<bsl::vector<uint8_t> >(messageBytes))));
+        rmqamqp::Message(rmqt::MessageInternal::onWire(rmqt::Message(
+            bsl::make_shared<bsl::vector<uint8_t> >(messageBytes)))));
     EXPECT_THAT(frames, SizeIs(3));
     EXPECT_TRUE(readBodySize(frames[0]) ==
                 messageBytes); // body size field inside content header frame

@@ -206,7 +206,6 @@ void SendChannel::readyToPublishMsg(const rmqt::Message& message,
                                     const bsl::string& routingKey,
                                     const rmqt::Mandatory::Value mandatory)
 {
-    // Store and wire share one object, so they cannot disagree on the guid
     const MessageWithRoute toPublish(message, routingKey, mandatory);
 
     if (d_messageStore.insert(d_deliveryCounter, toPublish)) {
@@ -225,7 +224,9 @@ void SendChannel::readyToPublishMsg(const rmqt::Message& message,
         &noopWriteHandler);
 
     d_metricPublisher->publishCounter("published_messages", 1, d_vhostTags);
-    writeMessage(Message(toPublish.message()), &noopWriteHandler);
+
+    writeMessage(Message(rmqt::MessageInternal::onWire(toPublish.message())),
+                 &noopWriteHandler);
 }
 
 void SendChannel::publishPendingMessages()
@@ -267,8 +268,7 @@ void SendChannel::processMessage(const rmqt::Message& message)
         close(rmqamqpt::Constants::UNEXPECTED_FRAME, "Expected BasicReturn");
     }
     else {
-        // The returned content is rebuilt with a guid of its own, so the
-        // publish is found through the header rather than through it
+        // Rebuilt content has a guid of its own, so match on the header
         const bsl::optional<bdlb::Guid> published =
             rmqt::MessageInternal::guidFromHeader(message.properties());
 
@@ -291,7 +291,9 @@ void SendChannel::processMessage(const rmqt::Message& message)
                    "It will not be queued or retried. Returned message: "
                 << message << "Method basic.return: " << *d_basicReturn;
 
-            if (message != storedMsg.message()) {
+            // Not the messages: `rmqt::operator==` compares guids
+            if (message.properties() !=
+                rmqt::MessageInternal::wireProperties(storedMsg.message())) {
                 BALL_LOG_ERROR
                     << "Stored Message: " << storedMsg.message()
                     << " is not equal to returned message: " << message

@@ -25,9 +25,11 @@
 #include <rmqt_fieldvalue.h>
 #include <rmqt_message.h>
 #include <rmqt_messageinternal.h>
+#include <rmqt_properties.h>
 #include <rmqtestutil_mockmetricpublisher.h>
 #include <rmqtestutil_mockretryhandler.t.h>
 
+#include <bdlb_guidutil.h>
 #include <bdlf_bind.h>
 #include <bsl_functional.h>
 #include <bsl_memory.h>
@@ -122,13 +124,13 @@ class SendChannelTestsBase : public rmqamqp::ChannelTests {
         EXPECT_THAT(sc.state(), Eq(rmqamqp::Channel::READY));
     }
 
-    /// The message as the channel publishes it, guid re-stamped
+    /// The message as it goes on the wire, carrying the guid header
+    ///
+    /// The channel stamps only the copy it builds a frame from, so this is
+    /// not what the store holds nor what the confirm callback hands back.
     static rmqt::Message asPublished(const rmqt::Message& message)
     {
-        rmqt::Message stamped(message);
-        rmqt::MessageInternal::stampGuid(&stamped.properties(),
-                                         rmqt::MessageInternal::guid(stamped));
-        return stamped;
+        return rmqt::MessageInternal::onWire(message);
     }
 
     void publishMessage(rmqamqp::SendChannel& sc, const rmqt::Message& msg)
@@ -241,10 +243,11 @@ class SendChannelTestsBase : public rmqamqp::ChannelTests {
     void receiveReturnedContent(rmqamqp::SendChannel& sc,
                                 const rmqt::Message& sent)
     {
+        const rmqt::Message onWire = asPublished(sent);
         sc.processReceived(rmqamqp::Message(rmqt::MessageInternal::rebuild(
             bsl::make_shared<bsl::vector<uint8_t> >(
-                sent.payload(), sent.payload() + sent.payloadSize()),
-            sent.properties(),
+                onWire.payload(), onWire.payload() + onWire.payloadSize()),
+            onWire.properties(),
             bdlb::GuidUtil::generate())));
     }
     void receiveReturn(rmqamqp::SendChannel& sc,
@@ -312,6 +315,52 @@ TEST_F(SendChannelTests, PublishMessage)
     publishMessage(*d_sendChannel, message);
 }
 
+TEST_F(SendChannelTests, PublishWritesTheStampedCopyAndLeavesTheCallersAlone)
+{
+    startupExpectations(*d_sendChannel);
+
+    const bsl::string data("payload");
+    const bsl::shared_ptr<bsl::vector<uint8_t> > rawData =
+        bsl::make_shared<bsl::vector<uint8_t> >(data.begin(), data.end());
+
+    rmqt::Message message(rawData);
+    message.properties().messageId = "";
+
+    const bsl::string guid =
+        bdlb::GuidUtil::guidToString(rmqt::MessageInternal::guid(message));
+
+    // Spelled out rather than built with `onWire`, so this fails if the
+    // channel ever writes the copy the caller gave it
+    rmqt::Properties wire;
+    wire.deliveryMode           = rmqt::DeliveryMode::PERSISTENT;
+    wire.messageId              = guid;
+    wire.headers                = bsl::make_shared<rmqt::FieldTable>();
+    (*wire.headers)["sdk.guid"] = bsl::string(guid);
+
+    EXPECT_CALL(
+        d_callback,
+        onAsyncWrite(
+            Pointee(rmqamqp::MessageEq(rmqamqp::Message(
+                rmqamqpt::Method(rmqamqpt::BasicMethod(rmqamqpt::BasicPublish(
+                    d_exchange->name(), d_routingKey, true, false)))))),
+            _))
+        .Times(1)
+        .WillRepeatedly(InvokeArgument<1>());
+
+    EXPECT_CALL(d_callback,
+                onAsyncWrite(Pointee(rmqamqp::MessageEq(rmqamqp::Message(
+                                 rmqt::Message(rawData, wire)))),
+                             _))
+        .Times(1)
+        .WillRepeatedly(InvokeArgument<1>());
+
+    d_sendChannel->publishMessage(
+        message, d_routingKey, rmqt::Mandatory::RETURN_UNROUTABLE);
+
+    EXPECT_THAT(message.messageId(), Eq(""));
+    EXPECT_FALSE(message.properties().headers);
+}
+
 TEST_F(SendChannelTests, AckReceivedRemovesMessageFromStore)
 {
     startupExpectations(*d_sendChannel);
@@ -323,7 +372,7 @@ TEST_F(SendChannelTests, AckReceivedRemovesMessageFromStore)
     EXPECT_THAT(d_sendChannel->inFlight(), Eq(1));
 
     EXPECT_CALL(d_mockConfirm,
-                conf(asPublished(msg),
+                conf(msg,
                      d_routingKey,
                      rmqt::ConfirmResponse(rmqt::ConfirmResponse::ACK)))
         .Times(1);
@@ -344,7 +393,7 @@ TEST_F(SendChannelTests, NAckReceivedRemovesMessageFromStore)
     EXPECT_THAT(d_sendChannel->inFlight(), Eq(1));
 
     EXPECT_CALL(d_mockConfirm,
-                conf(asPublished(msg),
+                conf(msg,
                      d_routingKey,
                      rmqt::ConfirmResponse(rmqt::ConfirmResponse::REJECT)))
         .Times(1);
@@ -370,10 +419,9 @@ TEST_F(SendChannelTests, BasicReturnReceivedRemovesMessageFromStore)
         rmqamqpt::Constants::NO_ROUTE;
     bsl::string replyText = "no-route";
 
-    EXPECT_CALL(d_mockConfirm,
-                conf(asPublished(msg),
-                     d_routingKey,
-                     rmqt::ConfirmResponse(replyCode, replyText)))
+    EXPECT_CALL(
+        d_mockConfirm,
+        conf(msg, d_routingKey, rmqt::ConfirmResponse(replyCode, replyText)))
         .Times(1);
 
     receiveReturn(*d_sendChannel, replyCode, replyText);
@@ -484,8 +532,10 @@ TEST_F(SendChannelTests, BasicReturnCorrelatesAfterTheHeaderTableIsReplaced)
 
     EXPECT_THAT(d_sendChannel->inFlight(), Eq(1));
 
-    const rmqt::Message onWire = asPublished(msg);
-    ASSERT_THAT(onWire.headers()->size(), Eq(2u));
+    // The replaced table reaches the wire with the guid header added to it,
+    // while the application's own message keeps only its own header
+    ASSERT_THAT(asPublished(msg).headers()->size(), Eq(2u));
+    ASSERT_THAT(msg.headers()->size(), Eq(1u));
 
     const rmqamqpt::Constants::AMQPReplyCode replyCode =
         rmqamqpt::Constants::NO_ROUTE;
@@ -493,11 +543,11 @@ TEST_F(SendChannelTests, BasicReturnCorrelatesAfterTheHeaderTableIsReplaced)
 
     EXPECT_CALL(
         d_mockConfirm,
-        conf(onWire, d_routingKey, rmqt::ConfirmResponse(replyCode, replyText)))
+        conf(msg, d_routingKey, rmqt::ConfirmResponse(replyCode, replyText)))
         .Times(1);
 
     receiveReturn(*d_sendChannel, replyCode, replyText);
-    receiveReturnedContent(*d_sendChannel, onWire);
+    receiveReturnedContent(*d_sendChannel, msg);
     receiveAck(*d_sendChannel, 1);
 
     EXPECT_THAT(d_sendChannel->state(), Eq(rmqamqp::Channel::READY));
@@ -731,15 +781,14 @@ TEST_F(SendChannelTests, BasicReturnMultiAckCorrectlyResponds)
 
     Sequence seq;
 
-    EXPECT_CALL(d_mockConfirm,
-                conf(asPublished(msg),
-                     d_routingKey,
-                     rmqt::ConfirmResponse(replyCode, replyText)))
+    EXPECT_CALL(
+        d_mockConfirm,
+        conf(msg, d_routingKey, rmqt::ConfirmResponse(replyCode, replyText)))
         .Times(1)
         .InSequence(seq);
 
     EXPECT_CALL(d_mockConfirm,
-                conf(asPublished(msg2),
+                conf(msg2,
                      d_routingKey,
                      rmqt::ConfirmResponse(rmqt::ConfirmResponse::ACK)))
         .Times(1)

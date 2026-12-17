@@ -29,7 +29,13 @@ namespace rmqt {
 
 namespace {
 BALL_LOG_SET_NAMESPACE_CATEGORY("RMQT.MESSAGEINTERNAL")
+
+void applyWireRules(rmqt::Properties* properties, const bdlb::Guid& guid)
+{
+    MessageInternal::defaultMessageIdToGuid(properties, guid);
+    MessageInternal::stampGuid(properties, guid);
 }
+} // namespace
 
 const char MessageInternal::k_GUID_HEADER[] = "sdk.guid";
 
@@ -49,6 +55,16 @@ void MessageInternal::stampGuid(rmqt::Properties* properties,
 
     (*properties->headers)[k_GUID_HEADER] =
         bsl::string(bdlb::GuidUtil::guidToString(guid));
+}
+
+void MessageInternal::defaultMessageIdToGuid(rmqt::Properties* properties,
+                                             const bdlb::Guid& guid)
+{
+    BSLS_ASSERT(properties);
+
+    if (properties->messageId.value_or("").empty()) {
+        properties->messageId = bdlb::GuidUtil::guidToString(guid);
+    }
 }
 
 bsl::optional<bdlb::Guid>
@@ -81,6 +97,22 @@ Message MessageInternal::rebuild(
     const bdlb::Guid& guid)
 {
     return Message(rawData, properties, guid);
+}
+
+Properties MessageInternal::wireProperties(const Message& message)
+{
+    Properties properties = message.properties();
+    applyWireRules(&properties, message.d_guid);
+
+    return properties;
+}
+
+Message MessageInternal::onWire(const Message& message)
+{
+    Message wire = message;
+    applyWireRules(&wire.properties(), wire.d_guid);
+
+    return wire;
 }
 
 } // namespace rmqt
