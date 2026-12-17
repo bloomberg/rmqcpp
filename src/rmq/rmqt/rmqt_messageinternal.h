@@ -52,13 +52,21 @@ struct MessageInternal {
     static bsl::optional<bdlb::Guid>
     guidFromHeader(const Properties& properties);
 
-    /// Rebuild a message with `guid`, leaving `properties` as given
+    /// Write `guid` into `properties`' `messageId` if it has none
+    ///
+    /// Applied at construction so a message always has an id to read, and
+    /// again on the wire, since `properties()` is public and the value may
+    /// have been cleared since.
+    static void defaultMessageIdToGuid(Properties* properties,
+                                       const bdlb::Guid& guid);
+
+    /// Rebuild a message with `guid` rather than a generated one
     ///
     /// For content read back off the wire, and for a message this library
-    /// re-expresses in process while transforming it. Unlike the public
-    /// constructors it writes nothing into `properties`, so a consumed
-    /// message reaches the application as the broker delivered it. The
-    /// publish path stamps the header, in `rmqamqp::MessageWithRoute`.
+    /// re-expresses in process while transforming it. Like the public
+    /// constructors it defaults an empty `messageId` and stamps no header,
+    /// so a consumed message reaches the application as the broker
+    /// delivered it. `onWire` is what stamps, on the publish path.
     ///
     /// Callers rebuilding a message they already hold pass that message's
     /// guid. Callers rebuilding content off the wire generate one, so a
@@ -67,6 +75,15 @@ struct MessageInternal {
     rebuild(const bsl::shared_ptr<const bsl::vector<uint8_t> >& rawData,
             const Properties& properties,
             const bdlb::Guid& guid);
+
+    /// `message`'s properties as they go on the wire, carrying
+    /// `k_GUID_HEADER`
+    static Properties wireProperties(const Message& message);
+
+    /// `message` as it goes on the wire
+    ///
+    /// A copy: `message` keeps the properties it was given.
+    static Message onWire(const Message& message);
 };
 
 } // namespace rmqt

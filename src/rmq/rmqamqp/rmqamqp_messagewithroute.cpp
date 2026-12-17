@@ -39,10 +39,6 @@ MessageWithRoute::MessageWithRoute(const rmqt::Message& msg,
 , d_routingKey(routingKey)
 , d_mandatory(mandatory)
 {
-    // properties() is public and mutable, so the header table may have been
-    // replaced since the message was built
-    rmqt::MessageInternal::stampGuid(&d_message.properties(),
-                                     rmqt::MessageInternal::guid(d_message));
 }
 
 const bdlb::Guid MessageWithRoute::guid() const
