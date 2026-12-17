@@ -210,10 +210,7 @@ def test_consumer_with_teardowns(seed: int, imposter: AmqpImposter) -> None:
             pb.ChannelCloseSelector(reply_text=NOT_FORCED_REPLY_TEXT),
             pb.BASE_WEIGHT // 20,
         ),
-        weighted(
-            pb.BasicCancelSelector(),
-            pb.BASE_WEIGHT // 20,
-        ),
+        weighted(pb.BasicCancelSelector(), pb.BASE_WEIGHT // 20),
     )
     # clients with backoff have long idle periods, so let them recover
     idle_weights = (

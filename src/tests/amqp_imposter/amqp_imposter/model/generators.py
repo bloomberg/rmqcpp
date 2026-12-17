@@ -22,6 +22,16 @@ from ..helpers.nonempty_tuple import NonEmptyTuple
 
 SEED_BITS = 64
 
+INTERESTING_DRAW_SHARE = 0.3
+
+UTF8_CODE_POINTS_BY_OCTETS = (
+    (1, range(0x01, 0x80)),
+    (2, range(0x80, 0x800)),
+    (3, range(0x800, 0xD800)),
+    (3, range(0xE000, 0x10000)),
+    (4, range(0x10000, 0x110000)),
+)
+
 
 class BadBounds(ValueError):
     pass
@@ -41,6 +51,32 @@ class GenState:
 
 
 DEFAULT_GEN_STATE = GenState(0)
+
+
+def draw_biased_int(
+    randomness: Random,
+    min_value: int,
+    max_value: int,
+    interesting_values: tuple[int, ...],
+) -> int:
+    interesting = sorted(
+        {
+            value
+            for value in (
+                min_value,
+                min_value + 1,
+                max_value - 1,
+                max_value,
+                *interesting_values,
+            )
+            if min_value <= value <= max_value
+        }
+    )
+
+    if randomness.random() < INTERESTING_DRAW_SHARE:
+        return randomness.choice(interesting)
+    else:
+        return randomness.randint(min_value, max_value)
 
 
 class Gen[T](ABC):
@@ -73,17 +109,30 @@ class Choice[T](Gen[T]):
 
 
 @dataclass(frozen=True, slots=True)
+class OneOf[T](Gen[T]):
+    gens: NonEmptyTuple[Gen[T]]
+
+    def from_randomness(self, randomness: Random) -> T:
+        return randomness.choice(self.gens).from_randomness(randomness)
+
+
+@dataclass(frozen=True, slots=True)
 class RangedInt[T: int](Gen[T]):
     domain: type[T]
     min_value: int
     max_value: int
+    interesting_values: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if self.min_value > self.max_value:
             raise BadBounds(f"bad range: [{self.min_value}, {self.max_value}]")
 
     def from_randomness(self, randomness: Random) -> T:
-        return self.domain(randomness.randint(self.min_value, self.max_value))
+        return self.domain(
+            draw_biased_int(
+                randomness, self.min_value, self.max_value, self.interesting_values
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,13 +158,14 @@ class RandomBytes(Gen[bytes]):
 
     def from_randomness(self, randomness: Random) -> bytes:
         return randomness.randbytes(
-            randomness.randint(self.min_length, self.max_length)
+            draw_biased_int(randomness, self.min_length, self.max_length, ())
         )
 
 
 @dataclass(frozen=True, slots=True)
-class RandomText[T: str](Gen[T]):
+class RandomAlphabetText[T: str](Gen[T]):
     domain: type[T]
+    alphabet: str
     min_length: int
     max_length: int
 
@@ -124,6 +174,33 @@ class RandomText[T: str](Gen[T]):
             raise BadBounds(f"bad range: [{self.min_length}, {self.max_length}]")
 
     def from_randomness(self, randomness: Random) -> T:
-        length = randomness.randint(self.min_length, self.max_length)
-        blob = randomness.randbytes(length).hex()
-        return self.domain(blob[:length])
+        length = draw_biased_int(randomness, self.min_length, self.max_length, ())
+        return self.domain("".join(randomness.choices(self.alphabet, k=length)))
+
+
+@dataclass(frozen=True, slots=True)
+class RandomText[T: str](Gen[T]):
+    domain: type[T]
+    min_octets: int
+    max_octets: int
+
+    def __post_init__(self) -> None:
+        if self.min_octets < 0 or self.min_octets > self.max_octets:
+            raise BadBounds(f"bad range: [{self.min_octets}, {self.max_octets}]")
+
+    def from_randomness(self, randomness: Random) -> T:
+        octets_left = draw_biased_int(randomness, self.min_octets, self.max_octets, ())
+        characters: list[str] = []
+
+        while octets_left:
+            octets, code_points = randomness.choice(
+                [
+                    entry
+                    for entry in UTF8_CODE_POINTS_BY_OCTETS
+                    if entry[0] <= octets_left
+                ]
+            )
+            characters.append(chr(randomness.choice(code_points)))
+            octets_left -= octets
+
+        return self.domain("".join(characters))

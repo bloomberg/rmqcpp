@@ -36,6 +36,7 @@ message AmqpValue {
     Void void = 7;
     AmqpTable table = 8;
     AmqpArray array = 9;
+    bytes raw_amqp = 10;
   }
 }
 

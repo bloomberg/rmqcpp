@@ -14,6 +14,7 @@
 # limitations under the License.
 
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import ReprEnum
 from random import Random
 from typing import Any, ClassVar, TypeIs
@@ -26,7 +27,12 @@ from amqp_imposter.model.constants import (
     DEFAULT_QUEUE_TYPES,
     DEFAULT_VHOST,
     DELIVERY_MODES,
+    HEADER_DEPTH_MAX,
+    HEADER_EXTRA_NODES_MAX,
+    HEADER_KEY_OCTETS_MAX,
+    HEADER_LEAF_OCTETS_MAX,
     MESSAGE_BODY_MAX,
+    NAME_ALPHABET,
     NAME_MAX,
     PRIORITY_MAX,
     PRIORITY_MIN,
@@ -47,9 +53,12 @@ from .generators import (
     Constant,
     Gen,
     NonzeroChance,
+    OneOf,
+    RandomAlphabetText,
     RandomBytes,
     RandomText,
     RangedInt,
+    draw_biased_int,
 )
 
 
@@ -194,12 +203,47 @@ class RandomTable(Gen[Table]):
         return Table((key, gen.from_randomness(randomness)) for key, gen in key_gens)
 
 
+INTEGER_ENCODING_EDGES = tuple(
+    edge + offset
+    for edge in (
+        -(2**63),
+        -(2**31),
+        -(2**15),
+        -(2**7),
+        0,
+        2**7,
+        2**8,
+        2**15,
+        2**16,
+        2**31,
+        2**32,
+        2**63,
+    )
+    for offset in (-1, 0, 1)
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RandomDecimal(Gen[DecimalValue]):
+    def from_randomness(self, randomness: Random) -> DecimalValue:
+        unscaled = draw_biased_int(
+            randomness,
+            DecimalValue.MIN_UNSCALED,
+            DecimalValue.MAX_UNSCALED,
+            INTEGER_ENCODING_EDGES,
+        )
+        scale = draw_biased_int(randomness, 0, DecimalValue.MAX_SCALE, ())
+        return DecimalValue(Decimal(unscaled).scaleb(-scale))
+
+
 GEN_BIT = NonzeroChance(0.5)
-GEN_OCTET = RangedInt(Octet, 0, Octet.MAX)
-GEN_SHORT = RangedInt(Short, 0, Short.MAX)
-GEN_LONG = RangedInt(Long, 0, Long.MAX)
-GEN_TIMESTAMP = RangedInt(Timestamp, 0, Long.MAX)
-GEN_TABLE_LONG = RangedInt(SignedLongLong, 0, Long.MAX)
+GEN_OCTET = RangedInt(Octet, 0, Octet.MAX, INTEGER_ENCODING_EDGES)
+GEN_SHORT = RangedInt(Short, 0, Short.MAX, INTEGER_ENCODING_EDGES)
+GEN_LONG = RangedInt(Long, 0, Long.MAX, INTEGER_ENCODING_EDGES)
+GEN_TIMESTAMP = RangedInt(Timestamp, 0, Timestamp.MAX, INTEGER_ENCODING_EDGES)
+GEN_SIGNED_LONG_LONG = RangedInt(
+    SignedLongLong, SignedLongLong.MIN, SignedLongLong.MAX, INTEGER_ENCODING_EDGES
+)
 GEN_ZERO_SHORT = Constant(Short(0))
 GEN_ZERO_LONG = Constant(Long(0))
 GEN_VHOST = Constant(DEFAULT_VHOST)
@@ -212,8 +256,8 @@ GEN_EMPTY_SHORTSTR = Constant(ShortStr(""))
 GEN_EMPTY_BYTES = Constant(b"")
 GEN_SHORTSTR = RandomText(ShortStr, 0, ShortStr.MAX_OCTETS)
 GEN_NONEMPTY_SHORTSTR = RandomText(NonEmptyShortStr, 1, ShortStr.MAX_OCTETS)
-GEN_NAME = RandomText(ShortStr, 0, NAME_MAX)
-GEN_NONEMPTY_NAME = RandomText(NonEmptyShortStr, 1, NAME_MAX)
+GEN_NAME = RandomAlphabetText(ShortStr, NAME_ALPHABET, 0, NAME_MAX)
+GEN_NONEMPTY_NAME = RandomAlphabetText(NonEmptyShortStr, NAME_ALPHABET, 1, NAME_MAX)
 GEN_MESSAGE_BODY = RandomBytes(0, MESSAGE_BODY_MAX)
 GEN_PRIORITY = RangedInt(Octet, PRIORITY_MIN, PRIORITY_MAX)
 GEN_DELIVERY_MODE = Choice(DELIVERY_MODES)
@@ -224,24 +268,84 @@ GEN_CONTENT_TYPE = Choice(DEFAULT_CONTENT_TYPES)
 GEN_CONTENT_ENCODING = Choice(DEFAULT_CONTENT_ENCODINGS)
 GEN_QUEUE_ARGUMENTS = RandomTable(
     (
-        (ShortStr("x-message-ttl"), GEN_TABLE_LONG),
-        (ShortStr("x-expires"), GEN_TABLE_LONG),
-        (ShortStr("x-max-length"), GEN_TABLE_LONG),
-        (ShortStr("x-max-length-bytes"), GEN_TABLE_LONG),
+        (ShortStr("x-message-ttl"), GEN_SIGNED_LONG_LONG),
+        (ShortStr("x-expires"), GEN_SIGNED_LONG_LONG),
+        (ShortStr("x-max-length"), GEN_SIGNED_LONG_LONG),
+        (ShortStr("x-max-length-bytes"), GEN_SIGNED_LONG_LONG),
         (ShortStr("x-overflow"), GEN_OVERFLOW),
         (ShortStr("x-dead-letter-exchange"), GEN_NAME),
         (ShortStr("x-dead-letter-routing-key"), GEN_SHORTSTR),
         (ShortStr("x-queue-type"), GEN_QUEUE_TYPE),
         (ShortStr("x-single-active-consumer"), GEN_BIT),
-        (ShortStr("x-delivery-limit"), GEN_TABLE_LONG),
+        (ShortStr("x-delivery-limit"), GEN_SIGNED_LONG_LONG),
     )
 )
-GEN_MESSAGE_HEADERS = RandomTable(
+GEN_TABLE_LEAF: Gen[TableValue] = OneOf(
     (
-        (ShortStr("x-machina"), GEN_TABLE_LONG),
-        (ShortStr("x-first-death-queue"), GEN_NAME),
-        (ShortStr("x-first-death-exchange"), GEN_NAME),
+        GEN_BIT,
+        GEN_SIGNED_LONG_LONG,
+        RandomText(str, 0, HEADER_LEAF_OCTETS_MAX),
+        RandomBytes(0, HEADER_LEAF_OCTETS_MAX),
+        RandomDecimal(),
+        GEN_TIMESTAMP,
+        Constant(Void()),
     )
+)
+GEN_HEADER_KEY = RandomText(ShortStr, 0, HEADER_KEY_OCTETS_MAX)
+
+
+def random_table(randomness: Random, values: tuple[TableValue, ...]) -> Table:
+    keys: dict[ShortStr, None] = {}
+
+    while len(keys) < len(values):
+        keys[GEN_HEADER_KEY.from_randomness(randomness)] = None
+
+    return Table(zip(keys, values, strict=True))
+
+
+def random_container(randomness: Random, values: tuple[TableValue, ...]) -> TableValue:
+    return random_table(randomness, values) if randomness.random() < 0.5 else values
+
+
+def nested_value(randomness: Random, depth: int, nodes: int) -> TableValue:
+    if depth == 0:
+        return GEN_TABLE_LEAF.from_randomness(randomness)
+    return random_container(randomness, nested_children(randomness, depth, nodes - 1))
+
+
+def nested_children(
+    randomness: Random, depth: int, nodes: int
+) -> tuple[TableValue, ...]:
+    extra_nodes = nodes - (depth - 1)
+    children: list[TableValue] = []
+
+    while extra_nodes > 0 and randomness.random() < 0.5:
+        child_depth = randomness.randint(0, min(depth - 1, extra_nodes))
+        child_nodes = randomness.randint(child_depth, extra_nodes) if child_depth else 1
+        children.append(nested_value(randomness, child_depth, child_nodes))
+        extra_nodes -= child_nodes
+
+    if depth > 1:
+        children.append(nested_value(randomness, depth - 1, depth - 1 + extra_nodes))
+
+    randomness.shuffle(children)
+    return tuple(children)
+
+
+@dataclass(frozen=True, slots=True)
+class RandomNestedTable(Gen[Table]):
+    depth_gen: Gen[int]
+    extra_nodes_gen: Gen[int]
+
+    def from_randomness(self, randomness: Random) -> Table:
+        depth = self.depth_gen.from_randomness(randomness)
+        nodes = depth + self.extra_nodes_gen.from_randomness(randomness)
+        return random_table(randomness, nested_children(randomness, depth + 1, nodes))
+
+
+GEN_MESSAGE_HEADERS = RandomNestedTable(
+    RangedInt(int, 0, HEADER_DEPTH_MAX),
+    RangedInt(int, 0, HEADER_EXTRA_NODES_MAX),
 )
 
 
@@ -259,8 +363,8 @@ class RandomMessageProperties(Gen[MessageProperties]):
         ("message_id", GEN_NONEMPTY_SHORTSTR),
         ("timestamp", GEN_TIMESTAMP),
         ("type", GEN_NONEMPTY_SHORTSTR),
-        ("user_id", GEN_NONEMPTY_NAME),
-        ("app_id", GEN_NONEMPTY_NAME),
+        ("user_id", GEN_NONEMPTY_SHORTSTR),
+        ("app_id", GEN_NONEMPTY_SHORTSTR),
     )
 
     def from_randomness(self, randomness: Random) -> MessageProperties:
