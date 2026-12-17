@@ -32,6 +32,7 @@
 #include <bslmt_lockguard.h>
 #include <bslmt_mutex.h>
 #include <bsls_assert.h>
+#include <bsls_review.h>
 #include <bsls_systemtime.h>
 #include <bsls_timeinterval.h>
 
@@ -412,25 +413,14 @@ rmqp::Producer::SendStatus ProducerImpl::doSend(
     const rmqt::Message& realMsg =
         d_transformers.size() > 0 ? transformedMsg : message;
 
-    if (realMsg.payloadSize() > rmqamqp::Framer::maxContentBodySize()) {
-        BALL_LOG_ERROR << "Not sending " << realMsg
-                       << ": content body of size " << realMsg.payloadSize()
-                       << " exceeds the maximum of "
-                       << rmqamqp::Framer::maxContentBodySize();
-        d_sharedState->outstandingMessagesCap.post();
-        return rmqp::Producer::NOT_SENDABLE;
-    }
+    BSLS_REVIEW_OPT(realMsg.payloadSize() <=
+                        rmqamqp::Framer::maxContentBodySize() &&
+                    "Content body exceeds the maximum size");
 
-    const bsl::shared_ptr<rmqt::FieldTable>& headers =
-        realMsg.properties().headers;
-    if (headers && rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(*headers)) {
-        BALL_LOG_ERROR << "Not sending " << realMsg
-                       << ": headers are nested more than "
-                       << rmqamqpt::FieldValueUtil::maxNestingDepth()
-                       << " levels deep";
-        d_sharedState->outstandingMessagesCap.post();
-        return rmqp::Producer::NOT_SENDABLE;
-    }
+    BSLS_REVIEW_OPT((!realMsg.properties().headers ||
+                     !rmqamqpt::FieldValueUtil::exceedsMaxNestingDepth(
+                         *realMsg.properties().headers)) &&
+                    "Headers exceed the maximum nesting depth");
 
     if (!registerUniqueCallback(realMsg, confirmCallback)) {
         d_sharedState->outstandingMessagesCap.post();

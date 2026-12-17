@@ -41,6 +41,7 @@
 #include <bdlf_bind.h>
 #include <bslmt_threadutil.h>
 #include <bsls_asserttest.h>
+#include <bsls_review.h>
 #include <bsls_systemtime.h>
 #include <bsls_timeinterval.h>
 
@@ -126,6 +127,23 @@ MATCHER_P(ExchangeHandleNameEq, expected, "")
 }
 
 enum ProducerType { PRODUCER, TRACING_PRODUCER };
+
+int reviewViolationCount = 0;
+
+void countReviewViolation(const bsls::ReviewViolation&)
+{
+    ++reviewViolationCount;
+}
+
+int expectedReviewViolations(int violations)
+{
+#ifdef BSLS_REVIEW_OPT_IS_ACTIVE
+    return violations;
+#else
+    (void)violations;
+    return 0;
+#endif
+}
 
 } // namespace
 
@@ -231,43 +249,55 @@ TEST_P(ProducerImplTests, PublishToQueueCallsAmqpChannel)
     d_threadPool.drain();
 }
 
-TEST_P(ProducerImplTests, OversizeMessageIsNotSent)
+TEST_P(ProducerImplTests, OversizeMessageIsSent)
 {
     EXPECT_CALL(*d_mockSendChannel, setCallback(_));
     bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
-        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+        2, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    reviewViolationCount = 0;
+    bsls::ReviewFailureHandlerGuard reviewGuard(&countReviewViolation);
 
     rmqt::Message oversizeMessage(bsl::make_shared<bsl::vector<uint8_t> >(
         rmqamqp::Framer::maxContentBodySize() + 1));
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, d_queue->name(), _))
+        .Times(2);
     EXPECT_THAT(producer->trySend(oversizeMessage, d_queue->name(), d_callback),
-                Eq(rmqp::Producer::NOT_SENDABLE));
+                Eq(rmqp::Producer::SENDING));
+    EXPECT_THAT(reviewViolationCount, Eq(expectedReviewViolations(1)));
 
-    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, d_queue->name(), _));
     EXPECT_THAT(producer->trySend(d_message, d_queue->name(), d_callback),
                 Eq(rmqp::Producer::SENDING));
+    EXPECT_THAT(reviewViolationCount, Eq(expectedReviewViolations(1)));
 
     d_threadPool.drain();
 }
 
-TEST_P(ProducerImplTests, HeadersBeyondMaximumDepthAreNotSent)
+TEST_P(ProducerImplTests, HeadersBeyondMaximumDepthAreSent)
 {
     EXPECT_CALL(*d_mockSendChannel, setCallback(_));
     bsl::shared_ptr<rmqa::ProducerImpl> producer(d_factory->create(
-        1, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+        2, d_exchange, d_mockSendChannel, d_threadPool, d_eventLoop));
+
+    reviewViolationCount = 0;
+    bsls::ReviewFailureHandlerGuard reviewGuard(&countReviewViolation);
 
     const int maxDepth = rmqamqpt::FieldValueUtil::maxNestingDepth();
     rmqt::Message tooDeep(bsl::make_shared<bsl::vector<uint8_t> >(5),
                           "",
                           rmqtestutil::makeNestedFieldTable(maxDepth + 1));
+    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, d_queue->name(), _))
+        .Times(2);
     EXPECT_THAT(producer->trySend(tooDeep, d_queue->name(), d_callback),
-                Eq(rmqp::Producer::NOT_SENDABLE));
+                Eq(rmqp::Producer::SENDING));
+    EXPECT_THAT(reviewViolationCount, Eq(expectedReviewViolations(1)));
 
     rmqt::Message atMaximum(bsl::make_shared<bsl::vector<uint8_t> >(5),
                             "",
                             rmqtestutil::makeNestedFieldTable(maxDepth));
-    EXPECT_CALL(*d_mockSendChannel, publishMessage(_, d_queue->name(), _));
     EXPECT_THAT(producer->trySend(atMaximum, d_queue->name(), d_callback),
                 Eq(rmqp::Producer::SENDING));
+    EXPECT_THAT(reviewViolationCount, Eq(expectedReviewViolations(1)));
 
     d_threadPool.drain();
 }

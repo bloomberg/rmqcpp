@@ -813,11 +813,10 @@ TEST_F(SendChannelTests, OversizedBasicReturnRespondsWithoutClosingChannel)
         rmqamqpt::Constants::NO_ROUTE;
     bsl::string replyText = "no-route";
 
-    EXPECT_CALL(
-        d_mockConfirm,
-        conf(asPublished(msg),
-             d_routingKey,
-             rmqt::ConfirmResponse(replyCode, replyText)))
+    EXPECT_CALL(d_mockConfirm,
+                conf(asPublished(msg),
+                     d_routingKey,
+                     rmqt::ConfirmResponse(replyCode, replyText)))
         .Times(1);
 
     receiveReturn(*d_sendChannel, replyCode, replyText);

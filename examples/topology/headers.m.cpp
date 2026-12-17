@@ -116,11 +116,6 @@ int main(int argc, char** argv)
             std::cerr << "Failed to send message: " << message.messageId()
                       << " because this message is already outstanding\n";
         }
-        else if (sendResult == rmqp::Producer::NOT_SENDABLE) {
-            std::cerr << "Failed to send message: " << message.messageId()
-                      << " because its body is too large or its headers are "
-                         "nested too deeply\n";
-        }
         else {
             std::cerr << "Unknown send failure for message: "
                       << message.messageId() << "\n";
