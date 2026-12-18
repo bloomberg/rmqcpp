@@ -31,6 +31,7 @@ from tests.amqp.helpers import CONNECTION_START, MAX_BUFFER
 from ..helpers import concrete
 
 SEED = 7
+SAMPLES = 300
 FRAME_MAX = 131072
 FRAME_MIN = 4096
 
@@ -247,6 +248,18 @@ def test_every_kind_compose_decode_encode(kind: type[m.Method]) -> None:
     assert (decoded, len_consumed) == (received, len(encoded))
     assert isinstance(decoded, fr.MethodOnChannel)
     assert has_field_domains(decoded.method)
+
+
+@pytest.mark.parametrize(
+    "kind", (m.BasicDeliver, m.BasicGetOk), ids=lambda k: k.__name__
+)
+def test_generated_content_fits_min_frame(kind: type[m.Method]) -> None:
+    for seed in range(SAMPLES):
+        egress = fr.MethodOnChannel(1, concrete(kind, seed))
+        received = fr.MethodOnChannel(egress.channel, as_received(egress.method))
+        encoded = fr.encode(egress, FRAME_MIN)
+
+        assert fr.decode_one(encoded, FRAME_MIN, MAX_BUFFER) == (received, len(encoded))
 
 
 def test_absent_longstr_is_empty() -> None:

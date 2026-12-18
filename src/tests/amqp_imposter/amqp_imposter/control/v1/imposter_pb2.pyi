@@ -136,11 +136,13 @@ class AmqpValue(_message.Message):
     VOID_FIELD_NUMBER: _builtins.int
     TABLE_FIELD_NUMBER: _builtins.int
     ARRAY_FIELD_NUMBER: _builtins.int
+    RAW_AMQP_FIELD_NUMBER: _builtins.int
     boolean: _builtins.bool
     long: _builtins.int
     string: _builtins.str
     bytes: _builtins.bytes
     decimal: _builtins.str
+    raw_amqp: _builtins.bytes
     @_builtins.property
     def timestamp(self) -> _timestamp_pb2.Timestamp: ...
     @_builtins.property
@@ -161,12 +163,13 @@ class AmqpValue(_message.Message):
         void: Global___Void | None = ...,
         table: Global___AmqpTable | None = ...,
         array: Global___AmqpArray | None = ...,
+        raw_amqp: _builtins.bytes = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["array", b"array", "boolean", b"boolean", "bytes", b"bytes", "decimal", b"decimal", "long", b"long", "string", b"string", "table", b"table", "timestamp", b"timestamp", "value", b"value", "void", b"void"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["array", b"array", "boolean", b"boolean", "bytes", b"bytes", "decimal", b"decimal", "long", b"long", "raw_amqp", b"raw_amqp", "string", b"string", "table", b"table", "timestamp", b"timestamp", "value", b"value", "void", b"void"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["array", b"array", "boolean", b"boolean", "bytes", b"bytes", "decimal", b"decimal", "long", b"long", "string", b"string", "table", b"table", "timestamp", b"timestamp", "value", b"value", "void", b"void"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["array", b"array", "boolean", b"boolean", "bytes", b"bytes", "decimal", b"decimal", "long", b"long", "raw_amqp", b"raw_amqp", "string", b"string", "table", b"table", "timestamp", b"timestamp", "value", b"value", "void", b"void"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    _WhichOneofReturnType_value: _TypeAlias = _typing.Literal["boolean", "long", "string", "bytes", "decimal", "timestamp", "void", "table", "array"]  # noqa: Y015
+    _WhichOneofReturnType_value: _TypeAlias = _typing.Literal["boolean", "long", "string", "bytes", "decimal", "timestamp", "void", "table", "array", "raw_amqp"]  # noqa: Y015
     _WhichOneofArgType_value: _TypeAlias = _typing.Literal["value", b"value"]  # noqa: Y015
     def WhichOneof(self, oneof_group: _WhichOneofArgType_value) -> _WhichOneofReturnType_value | None: ...
 

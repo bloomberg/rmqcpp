@@ -20,6 +20,7 @@ from typing import Any, get_args, get_type_hints
 from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.message import Message
 
+from ..amqp import method_framing as fr
 from ..amqp.transcript import TranscriptEvent, TranscriptLine
 from ..imposter import ImposterError
 from ..model import domains as d
@@ -28,13 +29,18 @@ from ..model import methods as m
 from .helpers import cond_map
 from .v1 import imposter_pb2 as pb
 
+# beyond this, we flatten into an opaque raw_amqp
+# which will transport with whatever depth over AMQP, but
+# the proto can't structure the representation
+STRUCTURED_TABLE_DEPTH = 16
+
 
 def field_to_proto(field: FieldDescriptor, value: Any) -> Any:
     match field.message_type:
         case pb.StringList.DESCRIPTOR:
             return pb.StringList(items=value)
         case pb.AmqpTable.DESCRIPTOR:
-            return table_to_proto(value)
+            return table_to_proto(value, STRUCTURED_TABLE_DEPTH)
         case pb.MessageProperties.DESCRIPTOR:
             return properties_to_proto(value)
         case _:
@@ -152,7 +158,7 @@ def from_proto(message: pb.Method) -> m.Method:
     return METHODS.from_proto(message)
 
 
-def value_to_proto(value: mf.TableValue) -> pb.AmqpValue:
+def value_to_proto(value: mf.TableValue, structured_levels: int) -> pb.AmqpValue:
     message = pb.AmqpValue()
 
     match value:
@@ -170,11 +176,15 @@ def value_to_proto(value: mf.TableValue) -> pb.AmqpValue:
             message.decimal = str(value)
         case mf.Void():
             message.void.SetInParent()
+        case frozendict() | tuple() if structured_levels == 0:
+            message.raw_amqp = fr.encode_table_value(value)
         case frozendict():
-            message.table.CopyFrom(table_to_proto(value))
+            message.table.CopyFrom(table_to_proto(value, structured_levels - 1))
         case tuple():
             message.array.SetInParent()
-            message.array.items.extend(value_to_proto(item) for item in value)
+            message.array.items.extend(
+                value_to_proto(item, structured_levels - 1) for item in value
+            )
 
     return message
 
@@ -201,15 +211,21 @@ def value_from_proto(message: pb.AmqpValue) -> mf.TableValue:
             return mf.Void()
         case "table":
             return table_from_proto(message.table)
-        case _:
+        case "array":
             return tuple(value_from_proto(item) for item in message.array.items)
+        case "raw_amqp":
+            match fr.decode_table_value(message.raw_amqp):
+                case fr.Undecodable(reason):
+                    raise ImposterError(reason)
+                case value:
+                    return value
 
 
-def table_to_proto(table: mf.Table) -> pb.AmqpTable:
+def table_to_proto(table: mf.Table, structured_levels: int) -> pb.AmqpTable:
     message = pb.AmqpTable()
 
     for key, value in table.items():
-        message.entries[key].CopyFrom(value_to_proto(value))
+        message.entries[key].CopyFrom(value_to_proto(value, structured_levels))
 
     return message
 
@@ -227,7 +243,7 @@ def properties_to_proto(properties: mf.MessageProperties) -> pb.MessagePropertie
         content_encoding=properties.content_encoding,
         headers=None
         if properties.headers is None
-        else table_to_proto(properties.headers),
+        else table_to_proto(properties.headers, STRUCTURED_TABLE_DEPTH),
         delivery_mode=properties.delivery_mode,
         priority=properties.priority,
         correlation_id=properties.correlation_id,

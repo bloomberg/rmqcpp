@@ -15,6 +15,7 @@
 
 from google.protobuf.message import Message
 
+from ...model import method_fields as mf
 from ...model import method_unification as mu
 from .. import config_proto as cp
 from .. import method_proto as mp
@@ -139,6 +140,14 @@ type PatternMethod = (
     | pb.BasicGetOkPattern
     | pb.BasicGetEmptyPattern
 )
+
+
+def amqp_table(table: mf.Table) -> pb.AmqpTable:
+    return mp.table_to_proto(table, mp.STRUCTURED_TABLE_DEPTH)
+
+
+def amqp_table_values(table: pb.AmqpTable) -> mf.Table:
+    return mp.table_from_proto(table)
 
 
 def wrap_in_method_oneof[C: Message](container: type[C], method: Message) -> C:

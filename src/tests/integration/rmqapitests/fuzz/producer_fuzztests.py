@@ -203,10 +203,7 @@ def test_producer_with_returns(seed: int, imposter: AmqpImposter) -> None:
     # GIVEN
     producer = producer_scenario(seed)
     script = (
-        when_receive(
-            pb.BasicPublishPattern(),
-            then_send=pb.BasicReturnPattern(),
-        ),
+        when_receive(pb.BasicPublishPattern(), then_send=pb.BasicReturnPattern()),
     )
     weights = (
         weighted(pb.BasicAckSelector(), pb.BASE_WEIGHT // 2),

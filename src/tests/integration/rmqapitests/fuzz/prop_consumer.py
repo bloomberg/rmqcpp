@@ -16,14 +16,16 @@ limitations under the License.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 from amqp_imposter.control.client import (
     Transcript,
+    amqp_table_values,
     format_method,
     pattern_matches,
     pb,
 )
+from amqp_imposter.model import method_fields as mf
 
 from .prop_general import (
     PropertyViolation,
@@ -36,17 +38,36 @@ from .prop_general import (
 )
 from .runner import ImposterCapture
 
+MAX_HEADER_DEPTH = 32
+
 type SettlementPattern = (
     pb.BasicAckPattern | pb.BasicNackPattern | pb.BasicRejectPattern
 )
 
 
+def amqp_value_depth(value: mf.TableValue) -> int:
+    match value:
+        case Mapping():
+            return 1 + max(map(amqp_value_depth, value.values()), default=0)
+        case tuple():
+            return 1 + max(map(amqp_value_depth, value), default=0)
+        case _:
+            return 0
+
+
+def amqp_table_nesting_depth(table: pb.AmqpTable) -> int:
+    return max(map(amqp_value_depth, amqp_table_values(table).values()), default=0)
+
+
 def expected_settlements(deliver: pb.BasicDeliver) -> tuple[SettlementPattern, ...]:
-    return (
-        pb.BasicAckPattern(),
-        pb.BasicNackPattern(requeue=True),
-        pb.BasicRejectPattern(requeue=True),
-    )
+    if amqp_table_nesting_depth(deliver.properties.headers) > MAX_HEADER_DEPTH:
+        return (pb.BasicRejectPattern(requeue=False),)
+    else:
+        return (
+            pb.BasicAckPattern(),
+            pb.BasicNackPattern(requeue=True),
+            pb.BasicRejectPattern(requeue=True),
+        )
 
 
 def is_expected_settlement(deliver: pb.BasicDeliver, settlement: Settlement) -> bool:

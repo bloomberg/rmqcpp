@@ -21,6 +21,8 @@ from typing import cast
 from google.protobuf import text_format
 from google.protobuf.message import Message
 
+from ...model import method_fields as mf
+from .. import method_proto as mp
 from ..v1 import imposter_pb2 as pb
 from .configuration_util import ConcreteMethod, PatternMethod
 
@@ -83,9 +85,30 @@ def proto_without_empty_submessages(message: Message) -> Message:
     return without_empties
 
 
+def table_value_depth(value: mf.TableValue) -> int:
+    match value:
+        case frozendict():
+            return 1 + max(map(table_value_depth, value.values()), default=0)
+        case tuple():
+            return 1 + max(map(table_value_depth, value), default=0)
+        case _:
+            return 0
+
+
+def format_raw_amqp(message: Message, indent: int, as_one_line: bool) -> str | None:
+    match message:
+        case pb.AmqpValue() if message.WhichOneof("value") == "raw_amqp":
+            depth = table_value_depth(mp.value_from_proto(message))
+            return f"raw_amqp: <+{depth} levels>"
+        case _:
+            return None
+
+
 def format_proto_message(message: Message) -> str:
     return text_format.MessageToString(
-        proto_without_empty_submessages(message), as_one_line=True
+        proto_without_empty_submessages(message),
+        as_one_line=True,
+        message_formatter=format_raw_amqp,
     )
 
 

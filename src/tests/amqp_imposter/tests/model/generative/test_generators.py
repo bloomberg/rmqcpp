@@ -13,14 +13,38 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import unicodedata
+from collections import Counter
+
 import pytest
 
 from amqp_imposter.model import GenState
 from amqp_imposter.model import domains as d
 from amqp_imposter.model import generators as g
+from amqp_imposter.model import method_fields as mf
+from amqp_imposter.model.constants import (
+    HEADER_DEPTH_MAX,
+    NAME_ALPHABET,
+    NAME_MAX,
+)
 
 STATE = GenState(12345)
 SAMPLES = 200
+DEPTH_SAMPLES = 1000
+
+
+def table_value_depth(value: mf.TableValue) -> int:
+    match value:
+        case frozendict():
+            return 1 + max(map(table_value_depth, value.values()), default=0)
+        case tuple():
+            return 1 + max(map(table_value_depth, value), default=0)
+        case _:
+            return 0
+
+
+def headers_depth(headers: mf.Table) -> int:
+    return max(map(table_value_depth, headers.values()), default=0)
 
 
 def test_comparable() -> None:
@@ -61,8 +85,34 @@ def test_int_within_range() -> None:
         for seed in range(SAMPLES)
     }
 
-    assert drawn <= set(range(3, 8))
-    assert len(drawn) > 1
+    assert drawn == set(range(3, 8))
+
+
+def test_int_hits_endpoints_and_interesting_values() -> None:
+    gen = g.RangedInt(
+        d.SignedLongLong,
+        d.SignedLongLong.MIN,
+        d.SignedLongLong.MAX,
+        (0, 2**31, 2**64),
+    )
+    drawn = {gen.generate(GenState(seed))[0] for seed in range(SAMPLES)}
+
+    assert all(d.SignedLongLong.MIN <= value <= d.SignedLongLong.MAX for value in drawn)
+    assert {
+        d.SignedLongLong.MIN,
+        d.SignedLongLong.MIN + 1,
+        0,
+        2**31,
+        d.SignedLongLong.MAX - 1,
+        d.SignedLongLong.MAX,
+    } <= drawn
+
+
+def test_int_in_singleton_range() -> None:
+    assert {
+        g.RangedInt(d.Octet, 3, 3).generate(GenState(seed))[0]
+        for seed in range(SAMPLES)
+    } == {3}
 
 
 def test_bytes_within_range() -> None:
@@ -70,18 +120,36 @@ def test_bytes_within_range() -> None:
         len(g.RandomBytes(2, 5).generate(GenState(seed))[0]) for seed in range(SAMPLES)
     }
 
-    assert sizes <= set(range(2, 6))
-    assert len(sizes) > 1
+    assert sizes == set(range(2, 6))
 
 
-def test_random_text_within_length_bounds() -> None:
-    lengths = {
-        len(g.RandomText(d.ShortStr, 2, 5).generate(GenState(seed))[0])
+def test_random_text_within_octet_bounds() -> None:
+    octet_lengths = {
+        len(g.RandomText(d.ShortStr, 2, 5).generate(GenState(seed))[0].encode())
         for seed in range(SAMPLES)
     }
 
-    assert lengths <= set(range(2, 6))
-    assert len(lengths) > 1
+    assert octet_lengths == set(range(2, 6))
+
+
+def test_random_text_is_varied_utf8() -> None:
+    texts = [mf.GEN_SHORTSTR.generate(GenState(seed))[0] for seed in range(SAMPLES)]
+    octet_lengths = {len(text.encode()) for text in texts}
+
+    assert max(octet_lengths) == d.ShortStr.MAX_OCTETS
+    assert min(octet_lengths) == 0
+    assert any(len(text.encode()) > len(text) for text in texts)
+    assert any(unicodedata.category(one) == "Cc" for text in texts for one in text)
+    assert "\x00" not in "".join(texts)
+
+
+def test_names_use_name_alphabet() -> None:
+    names = [
+        mf.GEN_NONEMPTY_NAME.generate(GenState(seed))[0] for seed in range(SAMPLES)
+    ]
+
+    assert all(0 < len(name) <= NAME_MAX for name in names)
+    assert set("".join(names)) <= set(NAME_ALPHABET)
 
 
 def test_even_chance_gives_both() -> None:
@@ -107,3 +175,18 @@ def test_bad_bounds() -> None:
         g.RandomBytes(5, 1)
     with pytest.raises(g.BadBounds):
         g.RandomText(d.ShortStr, -1, 1)
+    with pytest.raises(g.BadBounds):
+        g.RandomAlphabetText(d.ShortStr, NAME_ALPHABET, 2, 1)
+
+
+def test_header_depths_reach_both_extremes() -> None:
+    headers = [
+        mf.GEN_MESSAGE_HEADERS.generate(GenState(seed))[0]
+        for seed in range(DEPTH_SAMPLES)
+    ]
+    depths = Counter(map(headers_depth, headers))
+
+    assert max(map(len, headers)) > 3
+    assert max(depths) == HEADER_DEPTH_MAX
+    assert depths[0] > DEPTH_SAMPLES * 0.05
+    assert depths[HEADER_DEPTH_MAX] > DEPTH_SAMPLES * 0.05
