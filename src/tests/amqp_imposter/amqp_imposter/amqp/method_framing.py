@@ -21,9 +21,10 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, TypeIs, assert_never, cast
 
+import pika.data as pd
 import pika.frame as pf
 import pika.spec as ps
-from pika.exceptions import InvalidFrameError
+from pika.exceptions import InvalidFrameError, ProtocolSyntaxError
 
 from ..model import domains as d
 from ..model import method_fields as mf
@@ -119,6 +120,32 @@ def from_pika_value(value: Any) -> Any:
             return d.Timestamp(calendar.timegm(value.utctimetuple()))
         case _:
             return value
+
+
+def encode_table_value(value: mf.TableValue) -> bytes:
+    encoded_chunks: list[bytes] = []
+    pd.encode_value(encoded_chunks, to_pika_value(value))
+
+    return b"".join(encoded_chunks)
+
+
+def decode_table_value(encoded: bytes) -> mf.TableValue | Undecodable:
+    try:
+        pika_value, offset = pd.decode_value(encoded, 0)
+        value: mf.TableValue = from_pika_value(pika_value)
+    except (
+        struct.error,
+        ProtocolSyntaxError,
+        ValueError,
+        OverflowError,
+        RecursionError,
+    ) as bad:
+        return Undecodable(f"undecodable field value: {bad!r}")
+
+    if offset != len(encoded):
+        return Undecodable(f"field value spans {offset} of {len(encoded)} bytes")
+
+    return value
 
 
 def to_text(value: str | bytes | None) -> str:

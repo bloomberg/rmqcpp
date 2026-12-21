@@ -101,6 +101,15 @@ def test_concrete_compose_from_serialise_to(seed: int, kind: type[m.Method]) -> 
     assert mp.from_proto(pb.Method.FromString(encoded)) == method
 
 
+def test_deep_value_compose_from_serialise_to() -> None:
+    value: mf.TableValue = ()
+    for _ in range(100):
+        value = (value,)
+    encoded = mp.value_to_proto(value, mp.STRUCTURED_TABLE_DEPTH).SerializeToString()
+
+    assert mp.value_from_proto(pb.AmqpValue.FromString(encoded)) == value
+
+
 def test_empty_method() -> None:
     with pytest.raises(ImposterError):
         mp.from_proto(pb.Method())
@@ -111,14 +120,28 @@ def test_empty_value() -> None:
         mp.value_from_proto(pb.AmqpValue())
 
 
-@pytest.mark.parametrize("value", TABLE_VALUES, ids=repr)
-def test_table_values_compose_from_To(value: mf.TableValue) -> None:
-    assert mp.value_from_proto(mp.value_to_proto(value)) == value
+@pytest.mark.parametrize("raw_amqp", (b"", b"?", b"V\x00", b"S\x00\x00\x00"))
+def test_undecodable_raw_amqp(raw_amqp: bytes) -> None:
+    with pytest.raises(ImposterError):
+        mp.value_from_proto(pb.AmqpValue(raw_amqp=raw_amqp))
 
 
+@pytest.mark.parametrize("structured_levels", (0, mp.STRUCTURED_TABLE_DEPTH))
 @pytest.mark.parametrize("value", TABLE_VALUES, ids=repr)
-def test_table_value_types_compose_from_to(value: mf.TableValue) -> None:
-    decoded = mp.value_from_proto(mp.value_to_proto(value))
+def test_table_values_compose_from_To(
+    value: mf.TableValue, structured_levels: int
+) -> None:
+    encoded = mp.value_to_proto(value, structured_levels)
+
+    assert mp.value_from_proto(encoded) == value
+
+
+@pytest.mark.parametrize("structured_levels", (0, mp.STRUCTURED_TABLE_DEPTH))
+@pytest.mark.parametrize("value", TABLE_VALUES, ids=repr)
+def test_table_value_types_compose_from_to(
+    value: mf.TableValue, structured_levels: int
+) -> None:
+    decoded = mp.value_from_proto(mp.value_to_proto(value, structured_levels))
 
     assert type(decoded) is type(value)
 
@@ -137,11 +160,17 @@ def test_table_compose_from_to() -> None:
             d.ShortStr("array"): (d.SignedLongLong(1), mf.Void()),
         }
     )
-    assert mp.table_from_proto(mp.table_to_proto(table)) == table
+    assert (
+        mp.table_from_proto(mp.table_to_proto(table, mp.STRUCTURED_TABLE_DEPTH))
+        == table
+    )
 
 
 def test_empty_table_compose_from_to() -> None:
-    assert mp.table_from_proto(mp.table_to_proto(mf.Table())) == mf.Table()
+    assert (
+        mp.table_from_proto(mp.table_to_proto(mf.Table(), mp.STRUCTURED_TABLE_DEPTH))
+        == mf.Table()
+    )
 
 
 @pytest.mark.parametrize("properties", PROPERTIES, ids=range(len(PROPERTIES)))

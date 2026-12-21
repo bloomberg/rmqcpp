@@ -101,9 +101,9 @@ def test_compose_from_to(config: se.SessionConfig) -> None:
 
 @pytest.mark.parametrize("config", CONFIGS, ids=range(len(CONFIGS)))
 def test_survives_the_wire(config: se.SessionConfig) -> None:
-    encoded = cp.to_proto(config).SerializeToString()
+    encoded = pb.ConfigureRequest(config=cp.to_proto(config)).SerializeToString()
 
-    assert cp.from_proto(pb.SessionConfig.FromString(encoded)) == config
+    assert cp.from_proto(pb.ConfigureRequest.FromString(encoded).config) == config
 
 
 def test_all_fields_missing() -> None:
